@@ -1,9 +1,9 @@
 # Build output
 .build/
 build/
+build.noindex/
 dist/
 .showcase-repo/
-.tap-repo/
 .swiftpm/
 DerivedData/
 *.xcodeproj/xcuserdata/

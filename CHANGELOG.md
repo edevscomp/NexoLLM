@@ -4,10 +4,19 @@ Every release of NexoLLM, newest first. Versions follow [Semantic Versioning](ht
 NexoLLM is in early-stage development: until 1.0 a minor version (0.x.0) can refine behavior, and a patch (0.x.y) only fixes things.
 The build number in parentheses grows with every commit.
 
+## [0.9.4] - 2026-12-04
+
+### One NexoLLM at a time, a full menu bar & Homebrew from the main repository
+- Opening NexoLLM again (Spotlight, Finder, a second copy on disk) now brings the running one to the front instead of starting a duplicate with a second model in memory.
+- New menus next to the Apple logo while the window is open: **Actions** (pause, resume, read the screen, Audio Context, web lookup, clear cache, restart services), **View** (jump to any page with ⌘1–⌘8, appearance, language, full screen) and **Help** (tour, what's new, privacy, bug report). **About** now opens the About page and **Check for Updates** is one click away.
+- **Restart NexoLLM Services** has its own icon in the menu bar menu.
+- Homebrew now installs straight from this repository: `brew tap edevscomp/nexollm https://github.com/edevscomp/NexoLLM`, then `brew install --cask edevscomp/nexollm/nexollm`.
+- Fixed a rare case where closing and quickly reopening the window could leave it blank.
+
 ## [0.9.3] - 2026-11-20
 
 ### Homebrew, no more system popups & security guard rails
-- Install, update and remove NexoLLM from the terminal with Homebrew: `brew install --cask edevscomp/nexollm/nexollm`, `brew upgrade --cask edevscomp/nexollm/nexollm`, `brew uninstall --zap --cask edevscomp/nexollm/nexollm`.
+- Install, update and remove NexoLLM from the terminal with Homebrew (see 0.9.4 for the current command).
 - Fixed the system's word-completion box still appearing next to NexoLLM's suggestions: turning off system predictions now also disables text completion, and apps that are already open drop the system box immediately instead of after a restart. Settings turned off in earlier versions are completed automatically on launch.
 - Larger, easier-to-read menu bar icon (20 pt), and its voice bars now follow the microphone level even with Settings closed.
 - Updates are accepted only from NexoLLM's own GitHub releases, and a new automated security suite blocks insecure links, shell commands, hard-coded secrets, extra app permissions and unsigned updates from ever shipping.

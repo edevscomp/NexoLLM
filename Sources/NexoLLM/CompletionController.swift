@@ -1688,6 +1688,7 @@ final class CompletionController {
         let restartItem = ClosureMenuItem(L("Restart \(Brand.name) Services", "Riavvia i servizi di \(Brand.name)")) { [weak self] in
             self?.onRestart?()
         }
+        restartItem.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
         items.append(restartItem)
 
         let settingsItem = ClosureMenuItem(L("Open \(Brand.name)", "Apri \(Brand.name)")) { [weak self] in self?.onOpenSettings?() }

@@ -92,6 +92,12 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// A page the window should jump to (menu bar → View, About…). Cleared once the window has shown it.
+final class SettingsNavigation: ObservableObject {
+    static let shared = SettingsNavigation()
+    @Published var request: SettingsPane?
+}
+
 /// Tracks whether the main Settings window is in full screen.
 final class WindowState: ObservableObject {
     static let shared = WindowState()
@@ -311,6 +317,15 @@ struct SettingsRootView: View {
         .overlay { if langTransition.isSwitching { LanguageLoadingOverlay() } }
         .buttonStyle(GlassButtonStyle())
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.82), value: modals.current)
+        .onReceive(SettingsNavigation.shared.$request.compactMap { $0 }) { target in
+            SettingsNavigation.shared.request = nil
+            withAnimation(pageAnimation) {
+                lastPane[tab] = pane
+                tab = target.tab
+                pane = target
+                lastPane[target.tab] = target
+            }
+        }
     }
 
     private var windowedBody: some View {

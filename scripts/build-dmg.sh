@@ -16,7 +16,7 @@ RW_DMG="$(mktemp -u -t nexollm_rw).dmg"
 PBBK_BIN="$(mktemp -u -t nexollm_pbbk).bin"
 trap 'rm -f "$BG_TIFF" "$RW_DMG" "$PBBK_BIN"' EXIT
 
-swift scripts/make-dmg-background.swift "$BG_TIFF" "build/dmg-background-preview.png" "$VERSION" >/dev/null
+swift scripts/make-dmg-background.swift "$BG_TIFF" "build.noindex/dmg-background-preview.png" "$VERSION" >/dev/null
 
 VENV_DIR=".build/dmg-venv"
 if [[ ! -x "$VENV_DIR/bin/dmgbuild" ]]; then

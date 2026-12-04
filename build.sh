@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds build/NexoLLM.app (release) and signs it.
+# Builds build.noindex/NexoLLM.app (".noindex" keeps this copy out of Spotlight) (release) and signs it.
 #   ./build.sh            build only (developer build)
 #   ./build.sh install    build, then replace /Applications/NexoLLM.app and relaunch it
 #   ./build.sh dist       public build: dist/NexoLLM-<version>.dmg + .zip, ready for GitHub Releases
@@ -42,7 +42,7 @@ if [[ "$MODE" == "build" ]]; then
 fi
 swift build "${SWIFT_FLAGS[@]}"
 BIN="$(swift build "${SWIFT_FLAGS[@]}" --show-bin-path)"
-APP="build/$NAME.app"
+APP="build.noindex/$NAME.app"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"

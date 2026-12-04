@@ -13,6 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var unloadWork: DispatchWorkItem?
     private var engineState: LLMEngine.State = .idle
     private var cancellables = Set<AnyCancellable>()
+    /// Delegates of the main menu's live submenus (NSMenu keeps its delegate weak).
+    private var liveMenus: [LiveMenu] = []
+    /// Posted by a second launch so this instance shows its window instead of a duplicate starting.
+    static let reopenNotification = Notification.Name("com.edevs.NexoLLM.reopen")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -21,6 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         Log.reset()
         _ = NetworkMonitor.shared
         SystemTextPrefs.reconcileOnLaunch()
+        DistributedNotificationCenter.default().addObserver(forName: Self.reopenNotification, object: nil, queue: .main) { [weak self] _ in
+            Log.info("launch: another copy was opened — showing this one instead")
+            self?.openSettings()
+        }
 
         // One-time migrations before loading the model.
         if !UserDefaults.standard.bool(forKey: "migrated.screenContext") {
@@ -369,30 +377,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     // MARK: Main menu
 
-    /// App, Edit and Window menus: shown while the window is open, and the source of the standard shortcuts.
+    /// The menu bar next to the Apple logo, shown while the window is open. Actions and View are rebuilt each time
+    /// they open, so their checkmarks always match the current state — nothing runs while they're closed.
     private func makeMainMenu() -> NSMenu {
         func item(_ title: String, _ action: Selector?, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
             i.keyEquivalentModifierMask = mods
             return i
         }
-        func menu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
-            let m = NSMenu(title: title)
-            items.forEach(m.addItem)
+        func run(_ title: String, key: String = "", checked: Bool = false, _ handler: @escaping () -> Void) -> NSMenuItem {
+            let i = ClosureMenuItem(title, handler)
+            i.keyEquivalent = key
+            i.state = checked ? .on : .off
+            return i
+        }
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
             let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            top.submenu = m
+            top.submenu = NSMenu(title: title)
+            items.forEach(top.submenu!.addItem)
             return top
         }
+        liveMenus = []
+        func live(_ title: String, _ build: @escaping () -> [NSMenuItem]) -> NSMenuItem {
+            let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let delegate = LiveMenu(build)
+            liveMenus.append(delegate)
+            top.submenu = NSMenu(title: title)
+            top.submenu!.delegate = delegate
+            return top
+        }
+        func modal(_ m: AppModal) { ModalCenter.shared.current = m; openSettings() }
+
         let main = NSMenu()
-        main.addItem(menu(Brand.name, [
-            ClosureMenuItem(L("About \(Brand.name)", "Informazioni su \(Brand.name)")) { [weak self] in self?.openSettings() },
+        main.addItem(submenu(Brand.name, [
+            run(L("About \(Brand.name)", "Informazioni su \(Brand.name)")) { [weak self] in self?.openSettings(.about) },
+            run(L("Check for Updates", "Controlla aggiornamenti")) { [weak self] in Updater.shared.check(); self?.openSettings(.about) },
+            .separator(),
+            run(L("Settings…", "Impostazioni…"), key: ",") { [weak self] in self?.openSettings() },
+            run(L("Restart \(Brand.name) Services", "Riavvia i servizi di \(Brand.name)")) { [weak self] in self?.restartServices() },
             .separator(),
             item(L("Hide \(Brand.name)", "Nascondi \(Brand.name)"), #selector(NSApplication.hide(_:)), "h"),
             item(L("Hide Others", "Nascondi altre"), #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+            item(L("Show All", "Mostra tutte"), #selector(NSApplication.unhideAllApplications(_:))),
             .separator(),
             item(L("Quit \(Brand.name)", "Esci da \(Brand.name)"), #selector(NSApplication.terminate(_:)), "q"),
         ]))
-        main.addItem(menu(L("Edit", "Modifica"), [
+        main.addItem(submenu(L("Edit", "Modifica"), [
             item(L("Undo", "Annulla"), Selector(("undo:")), "z"),
             item(L("Redo", "Ripeti"), Selector(("redo:")), "z", [.command, .shift]),
             .separator(),
@@ -401,9 +431,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             item(L("Paste", "Incolla"), #selector(NSText.paste(_:)), "v"),
             item(L("Select All", "Seleziona tutto"), #selector(NSText.selectAll(_:)), "a"),
         ]))
-        main.addItem(menu(L("Window", "Finestra"), [
-            item(L("Close Window", "Chiudi finestra"), #selector(NSWindow.performClose(_:)), "w"),
+        main.addItem(live(L("Actions", "Azioni")) { [weak self] in
+            guard let self else { return [] }
+            let c = self.controller, p = self.settings.prefs
+            var items: [NSMenuItem] = []
+            if c.isSnoozed || p.globallyDisabled {
+                items.append(run(L("Resume Suggestions", "Riprendi suggerimenti")) {
+                    if Settings.shared.prefs.globallyDisabled { c.toggleEverywhere() }
+                    if c.isSnoozed { c.snooze(minutes: nil) }
+                })
+            }
+            items += [
+                run(L("Pause for 30 Minutes Everywhere", "Pausa per 30 minuti ovunque")) { c.snooze(minutes: 30) },
+                run(L("Pause for 2 Hours Everywhere", "Pausa per 2 ore ovunque")) { c.snooze(minutes: 120) },
+                run(p.globallyDisabled ? L("Enable Suggestions Everywhere", "Attiva suggerimenti ovunque")
+                                       : L("Disable Indefinitely", "Disabilita indefinitamente")) { c.toggleEverywhere() },
+                .separator(),
+                run(L("Read the Screen Now", "Leggi lo schermo ora")) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { c.captureScreenNow() }
+                },
+                run(L("Audio Context", "Contesto audio"), checked: p.micContextEnabled) { c.toggleAudioContext() },
+                run(L("Smart Web Lookup", "Ricerca Web intelligente")) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { c.lookUpNow() }
+                },
+                .separator(),
+                run(L("Clear Cache", "Svuota cache")) { TempCache.clear() },
+                run(L("Restart \(Brand.name) Services", "Riavvia i servizi di \(Brand.name)")) { [weak self] in self?.restartServices() },
+            ]
+            items.last?.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+            return items
+        })
+        main.addItem(live(L("View", "Vista")) { [weak self] in
+            guard let self else { return [] }
+            let panes: [SettingsPane] = [.setup, .statistics, .models, .context, .personalization, .shortcuts, .apps, .about]
+            var items: [NSMenuItem] = panes.enumerated().map { i, pane in
+                run(pane.title, key: "\(i + 1)") { [weak self] in self?.openSettings(pane) }
+            }
+            let p = self.settings.prefs
+            items.append(.separator())
+            items.append(submenu(L("Appearance", "Aspetto"), AppearanceMode.allCases.map { mode in
+                run(mode.label, checked: p.appearance == mode) { Settings.shared.prefs.appearance = mode }
+            }))
+            items.append(submenu(L("Language", "Lingua"), ExampleLanguage.allCases.map { lang in
+                run("\(lang.flag)  \(lang.label)", checked: p.exampleLanguage == lang) { LanguageTransition.shared.switchTo(lang) }
+            }))
+            items.append(.separator())
+            items.append(run(L("Enter Full Screen", "Attiva schermo intero"), key: "f") { [weak self] in
+                self?.openSettings(); self?.settingsWindow?.toggleFullScreen(nil)
+            })
+            items.last?.keyEquivalentModifierMask = [.command, .control]
+            return items
+        })
+        main.addItem(submenu(L("Window", "Finestra"), [
             item(L("Minimize", "Riduci a icona"), #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item(L("Zoom", "Ridimensiona"), #selector(NSWindow.performZoom(_:))),
+            item(L("Close Window", "Chiudi finestra"), #selector(NSWindow.performClose(_:)), "w"),
+        ]))
+        main.addItem(submenu(L("Help", "Aiuto"), [
+            run(L("Replay the interactive tour", "Rivedi il tour interattivo")) { modal(.walkthrough) },
+            run(L("What's New", "Novità")) { modal(.whatsNew) },
+            run(L("Privacy & License", "Privacy e licenza")) { modal(.privacy) },
+            run(L("Report a Bug", "Segnala un bug")) { modal(.bugReport) },
+            .separator(),
+            run(L("\(Brand.name) on GitHub", "\(Brand.name) su GitHub")) { NSWorkspace.shared.open(Brand.website) },
         ]))
         return main
     }
@@ -421,7 +511,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
-    private func openSettings() {
+    private func openSettings(_ pane: SettingsPane? = nil) {
+        if let pane { SettingsNavigation.shared.request = pane }
         if settingsWindow == nil {
             let actions = SettingsActions(
                 openAccessibilitySettings: { [weak self] in self?.openAccessibility() },
@@ -457,17 +548,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// Destroy the Settings window on close so none of its views/timers keep running in the background.
     func windowWillClose(_ notification: Notification) {
-        guard (notification.object as? NSWindow) === settingsWindow else { return }
+        guard let closing = notification.object as? NSWindow, closing === settingsWindow else { return }
         ModalCenter.shared.current = nil
         WindowState.shared.isFullScreen = false
         DispatchQueue.main.async { [weak self] in
-            self?.settingsWindow?.contentViewController = nil
-            self?.settingsWindow = nil
+            // Reopened in the meantime: that window is live, leave it alone.
+            guard let self, self.settingsWindow === closing, !closing.isVisible else { return }
+            closing.contentViewController = nil
+            self.settingsWindow = nil
             NSApp.setActivationPolicy(.accessory)   // back to a menu bar app, no Dock icon
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        permissionTimer?.invalidate()
         MainActor.assumeIsolated { iconAnimator.stop() }
         CrashReporter.shared.markCleanExit()
         controller.commitMemoryBurst(sync: true)
@@ -477,5 +571,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         Stats.shared.flush()
         AudioContext.shared.shutdown()
         engine.shutdown()
+    }
+}
+
+/// Delegate of a main-menu submenu that rebuilds its items each time it opens (checkmarks stay current, zero idle cost).
+final class LiveMenu: NSObject, NSMenuDelegate {
+    private let build: () -> [NSMenuItem]
+    init(_ build: @escaping () -> [NSMenuItem]) { self.build = build }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        build().forEach(menu.addItem)
     }
 }

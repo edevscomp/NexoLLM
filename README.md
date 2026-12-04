@@ -60,6 +60,7 @@ The **Insights** view tracks words accepted with <kbd>Tab</kbd> and <kbd>⇧Tab<
 **Homebrew (terminal):**
 
 ```sh
+brew tap edevscomp/nexollm https://github.com/edevscomp/NexoLLM
 brew install --cask edevscomp/nexollm/nexollm
 ```
 

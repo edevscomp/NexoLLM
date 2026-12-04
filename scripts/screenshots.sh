@@ -2,7 +2,7 @@
 # Renders the README images (light and dark) from the built app into showcase/assets/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-BIN="build/NexoLLM.app/Contents/MacOS/NexoLLM"
+BIN="build.noindex/NexoLLM.app/Contents/MacOS/NexoLLM"
 test -x "$BIN" || ./build.sh
 OUT="$(mktemp -d)"
 for theme in light dark; do "$BIN" --render-ui "$OUT" "$theme" >/dev/null 2>&1 || true; done

@@ -3,7 +3,7 @@
 import AppKit
 
 let args = CommandLine.arguments
-let outTiff = args.count > 1 ? args[1] : "build/dmg-background.tiff"
+let outTiff = args.count > 1 ? args[1] : "build.noindex/dmg-background.tiff"
 let outPreview = args.count > 2 ? args[2] : nil
 let version = args.count > 3 ? args[3] : "0.9.0"
 

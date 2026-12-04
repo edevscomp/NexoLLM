@@ -15,6 +15,15 @@ if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--render-ui" {
 }
 #endif
 
+// One NexoLLM at a time. A second launch (Spotlight, Finder, another copy on disk) asks the running one to show
+// its window and quits right away — before it touches the log, the keyboard tap or the model.
+if NSRunningApplication.runningApplications(withBundleIdentifier: Brand.bundleID)
+    .contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+    DistributedNotificationCenter.default().postNotificationName(AppDelegate.reopenNotification, object: nil,
+                                                                 userInfo: nil, deliverImmediately: true)
+    exit(0)
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

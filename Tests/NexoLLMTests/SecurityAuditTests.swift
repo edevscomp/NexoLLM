@@ -106,3 +106,20 @@ final class SecurityAuditTests: XCTestCase {
         XCTAssertEqual(SystemTextPrefs.Kind.autocorrect.notifications, ["NSAutomaticSpellingCorrectionEnabledChanged"])
     }
 }
+
+final class MainMenuTests: XCTestCase {
+    func testLiveMenuRebuildsItsItemsEachTimeItOpens() {
+        var calls = 0
+        let live = LiveMenu { calls += 1; return [NSMenuItem(title: "item \(calls)", action: nil, keyEquivalent: "")] }
+        let menu = NSMenu()
+        live.menuNeedsUpdate(menu)
+        live.menuNeedsUpdate(menu)
+        XCTAssertEqual(menu.items.map(\.title), ["item 2"])
+    }
+
+    func testNavigationRequestTargetsTheRightTab() {
+        XCTAssertEqual(SettingsPane.about.tab, .about)
+        XCTAssertEqual(SettingsPane.models.tab, .engine)
+        XCTAssertEqual(SettingsPane.statistics.tab, .home)
+    }
+}
