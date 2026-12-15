@@ -136,7 +136,7 @@ struct InlineGhostView: View {
         guard !head.isEmpty, head.count < text.count, text.hasPrefix(head) else {
             return Text(text).foregroundColor(head.isEmpty ? c.tail : c.head)
         }
-        return Text(head).foregroundColor(c.head) + Text(String(text.dropFirst(head.count))).foregroundColor(c.tail)
+        return Text("\(Text(head).foregroundColor(c.head))\(Text(String(text.dropFirst(head.count))).foregroundColor(c.tail))")
     }
 }
 

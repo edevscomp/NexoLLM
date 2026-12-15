@@ -4,6 +4,15 @@ Every release of NexoLLM, newest first. Versions follow [Semantic Versioning](ht
 NexoLLM is in early-stage development: until 1.0 a minor version (0.x.0) can refine behavior, and a patch (0.x.y) only fixes things.
 The build number in parentheses grows with every commit.
 
+## [0.9.5] - 2026-12-16
+
+### Ready for macOS 27.3, safer saved data & a smoother Tab
+- Compatible with macOS 27.3: when Accessibility is granted only to some apps, NexoLLM now asks for all of them and says clearly in the log which app refused it. The microphone of the Audio Context plugin uses the new system audio tap, and system audio errors are logged instead of failing silently.
+- Your typing history and memories can no longer be lost when the Keychain is locked (after sleep) or its access prompt is dismissed: NexoLLM waits until the key is available instead of creating a new one, and a file that can't be read is kept aside, never overwritten.
+- Pressing Tab while the app you type in is frozen no longer slows down the keyboard everywhere: suggestions are accepted right after the key, outside the system's keyboard hook.
+- Typing along a long suggestion is lighter: no more pile-up of position checks and no ghost flicker.
+- **Launch at login** now tells you when it is waiting for your approval in the system's login items, with a button to open them.
+
 ## [0.9.4] - 2026-12-04
 
 ### One NexoLLM at a time, a full menu bar & Homebrew from the main repository

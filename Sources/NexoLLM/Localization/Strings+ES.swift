@@ -479,6 +479,8 @@ let stringsES: [String: String] = [
     "Agree & Download": "Aceptar y descargar",
     "Agree": "Aceptar",
     "Launch at login": "Abrir al iniciar sesión",
+    "Waiting for your approval in the system's login items.": "Pendiente de tu aprobación en los ítems de inicio de sesión del sistema.",
+    "Open Login Items": "Abrir ítems de inicio",
     "Show in menu bar": "Mostrar en la barra de menús",
     "The menu bar icon shows the status: clear when active, a pause sign when paused in the current app, dimmed when off. If hidden, open NexoLLM again from your Applications folder to return here.": "El icono de la barra de menús muestra el estado: nítido cuando está activo, una pausa cuando está pausado en la app actual y atenuado cuando está desactivado. Si lo ocultas, vuelve a abrir NexoLLM desde la carpeta Aplicaciones para regresar aquí.",
     "Enable in all apps": "Activar en todas las apps",

@@ -37,9 +37,20 @@ enum AX {
 
     private static var fontSizeCache = BoundedCache<String, CGFloat>(limit: 32)
 
+    /// Since macOS 27.3 Accessibility can be granted per app: plain `AXIsProcessTrusted` then says yes as soon as one
+    /// app is allowed. NexoLLM works in every app, so it asks about all of them. The two constants exist only in the
+    /// 27.3 SDK/runtime: looked up at run time, so the app builds with any SDK and older systems keep the plain check.
+    private static let allAppsOption: (key: CFString, value: CFString)? = {
+        let defaultHandle = UnsafeMutableRawPointer(bitPattern: -2)   // RTLD_DEFAULT
+        guard let k = dlsym(defaultHandle, "kAXTrustedCheckOptionTargetBundleIdentifier"),
+              let v = dlsym(defaultHandle, "kAXTrustedCheckTargetAllApplications") else { return nil }
+        return (k.load(as: CFString.self), v.load(as: CFString.self))
+    }()
+
     static func isTrusted(prompt: Bool = false) -> Bool {
-        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        return AXIsProcessTrustedWithOptions([key: prompt] as CFDictionary)
+        var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt]
+        if let all = allAppsOption { options[all.key as String] = all.value }
+        return AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
     private static var enhancedPIDs: [pid_t: Date] = [:]
@@ -120,9 +131,13 @@ enum AX {
 
     // MARK: Attribute helpers
 
+    private static var lastAXError: AXError = .success
+
     private static func attr(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
         var v: CFTypeRef?
-        return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? v : nil
+        let err = AXUIElementCopyAttributeValue(el, name as CFString, &v)
+        if err != .success { lastAXError = err; return nil }
+        return v
     }
 
     private static func param(_ el: AXUIElement, _ name: String, _ range: CFRange) -> CFTypeRef? {
@@ -212,6 +227,8 @@ enum AX {
             if let v = attr(source, kAXFocusedUIElementAttribute), CFGetTypeID(v) == AXUIElementGetTypeID() {
                 return (v as! AXUIElement)
             }
+            // The app refused us (per-app Accessibility): asking system-wide would only hide that error.
+            if lastAXError == .apiDisabled { return nil }
         }
         return nil
     }
@@ -234,7 +251,11 @@ enum AX {
         // Browsers expose web editors (Google Docs, canvas/iframe apps) only to "enhanced" assistive clients.
         let browser = browserBundles.contains(app.bundleIdentifier ?? "")
         if browser { _ = enableEnhancedUserInterface(pid, app: app.localizedName ?? "?") }
+        lastAXError = .success
         guard var el = focusedElement(pid: pid) else {
+            if lastAXError == .apiDisabled {
+                return fail("accessibility denied for \(app.localizedName ?? "?") (kAXErrorAPIDisabled)")
+            }
             enableManualAccessibility(pid, force: true)
             return fail("no focused element in \(app.localizedName ?? "?")")
         }

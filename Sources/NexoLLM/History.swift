@@ -63,6 +63,7 @@ final class History: ObservableObject {
     }
 
     func deleteAll() {
+        loadPending = false   // the user wants it all gone, including what's on disk
         entries.removeAll(); wordCache.removeAll(); currentFieldKey = nil; currentIndex = nil; bumpMutation(); scheduleSave()
     }
 
@@ -170,34 +171,50 @@ final class History: ObservableObject {
     private func scheduleSave() {
         guard !saveScheduled else { return }
         saveScheduled = true
-        let snapshot = { self.entries }
         queue.asyncAfter(deadline: .now() + 30) { [weak self] in
             guard let self else { return }
-            let data = DispatchQueue.main.sync { () -> [Entry] in self.saveScheduled = false; return snapshot() }
-            guard let plain = try? JSONEncoder().encode(data),
-                  let sealed = try? AES.GCM.seal(plain, using: History.key()).combined else { return }
+            let data = DispatchQueue.main.sync { () -> [Entry]? in
+                self.saveScheduled = false
+                if self.loadPending { self.load() }
+                return self.loadPending ? nil : self.entries
+            }
+            guard let data, let sealed = EncryptedStore.seal(data) else { return }
             SecureFile.write(sealed, to: self.url)
         }
     }
 
     /// Writes pending changes immediately (call on quit).
     func flush() {
-        guard let plain = try? JSONEncoder().encode(entries),
-              let sealed = try? AES.GCM.seal(plain, using: History.key()).combined else { return }
+        if loadPending { load() }
+        guard !loadPending, let sealed = EncryptedStore.seal(entries) else { return }
         SecureFile.write(sealed, to: url)
     }
 
+    /// The file on disk couldn't be read yet (Keychain locked or denied): never overwrite it until it can.
+    private var loadPending = false
+
+    /// Reads the saved history. A retry after the Keychain becomes available keeps what was typed meanwhile.
     private func load() {
-        guard let data = SecureFile.read(url),
-              let box = try? AES.GCM.SealedBox(combined: data),
-              let plain = try? AES.GCM.open(box, using: History.key()),
-              let list = try? JSONDecoder().decode([Entry].self, from: plain) else { return }
-        entries = list.filter { !History.hasRepetitionLoop($0.text) }
-        bumpMutation()
+        switch EncryptedStore.load([Entry].self, from: url) {
+        case .loaded(let list):
+            let saved = list.filter { !History.hasRepetitionLoop($0.text) }
+            if entries.isEmpty {
+                entries = saved
+            } else {
+                entries = saved + entries
+                currentFieldKey = nil; currentIndex = nil; wordCache.removeAll()
+            }
+            if entries.count > maxEntries { entries.removeFirst(entries.count - maxEntries) }
+            loadPending = false
+            bumpMutation()
+        case .empty: loadPending = false
+        case .unavailable: loadPending = true
+        }
     }
 
     /// AES key shared by the encrypted local stores (history, memory). Lives in the Keychain, read once.
-    static func key() -> SymmetricKey {
+    /// nil while the Keychain can't give it (locked, access denied): callers then neither read nor write.
+    static func key() -> SymmetricKey? {
         keyLock.lock(); defer { keyLock.unlock() }
         if let cachedKey { return cachedKey }
         let key = loadOrCreateKey()
@@ -209,10 +226,21 @@ final class History: ObservableObject {
     private static var cachedKey: SymmetricKey?
     private static let keyAccount = "history-key"
 
-    private static func loadOrCreateKey() -> SymmetricKey {
-        if let data = readKey(service: Brand.bundleID).data { return SymmetricKey(data: data) }
+    /// A new key is made only when none exists. Any other Keychain error (locked after sleep, "Deny" in the
+    /// access prompt, no UI) must never replace the real key: that would make the saved stores unreadable.
+    private static func loadOrCreateKey() -> SymmetricKey? {
+        let read = readKey(service: Brand.bundleID)
+        if let data = read.data { return SymmetricKey(data: data) }
+        guard read.status == errSecItemNotFound else {
+            Log.info("storage: encryption key unavailable (status \(read.status)) — saved history and memory left untouched")
+            return nil
+        }
         let key = SymmetricKey(size: .bits256)
-        storeKey(key.withUnsafeBytes { Data($0) }, service: Brand.bundleID)
+        let stored = storeKey(key.withUnsafeBytes { Data($0) }, service: Brand.bundleID)
+        guard stored == errSecSuccess else {
+            Log.info("storage: couldn't save a new encryption key (status \(stored))")
+            return nil
+        }
         return key
     }
 
@@ -226,18 +254,43 @@ final class History: ObservableObject {
         return (d, status)
     }
 
-    private static func storeKey(_ data: Data, service: String) {
+    private static func storeKey(_ data: Data, service: String) -> OSStatus {
         let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                   kSecAttrService as String: service, kSecAttrAccount as String: keyAccount,
                                   kSecAttrLabel as String: "\(Brand.name) local encryption key",
                                   kSecValueData as String: data,
                                   kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        SecItemAdd(add as CFDictionary, nil)
+        return SecItemAdd(add as CFDictionary, nil)
     }
 
     /// Drops the decrypted key from memory (screen locked, Mac asleep). Read again from the Keychain on next use.
     static func lockKeyInMemory() {
         keyLock.lock(); cachedKey = nil; keyLock.unlock()
+    }
+}
+
+/// Read/write helpers for the AES-GCM files sealed with `History.key()`.
+enum EncryptedStore {
+    enum Loaded<T> { case loaded(T), empty, unavailable }
+
+    /// `.unavailable`: the file exists but the key can't be read right now (try again later, don't overwrite).
+    /// A file that can't be decrypted even with the key is moved aside, never overwritten.
+    static func load<T: Decodable>(_ type: T.Type, from url: URL) -> Loaded<T> {
+        guard FileManager.default.fileExists(atPath: url.path) else { return .empty }
+        guard let key = History.key() else { return .unavailable }
+        if let data = SecureFile.read(url), let box = try? AES.GCM.SealedBox(combined: data),
+           let plain = try? AES.GCM.open(box, using: key), let value = try? JSONDecoder().decode(T.self, from: plain) {
+            return .loaded(value)
+        }
+        let aside = url.appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970))")
+        try? FileManager.default.moveItem(at: url, to: aside)
+        Log.info("storage: \(url.lastPathComponent) couldn't be decrypted — kept as \(aside.lastPathComponent)")
+        return .empty
+    }
+
+    static func seal<T: Encodable>(_ value: T) -> Data? {
+        guard let key = History.key(), let plain = try? JSONEncoder().encode(value) else { return nil }
+        return try? AES.GCM.seal(plain, using: key).combined
     }
 }
 

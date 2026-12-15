@@ -807,11 +807,9 @@ struct WalkthroughCard: View {
                 TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
                     let caretOn = Int(ctx.date.timeIntervalSinceReferenceDate * 2) % 2 == 0
                     let head = tour.nextWord
+                    let caretText = tour.ghost.isEmpty ? Text("|").fontWeight(.light).foregroundColor(caretOn ? Theme.accent : .clear) : Text("")
                     HStack(alignment: .lastTextBaseline, spacing: 6) {
-                        (Text(tour.typed).foregroundColor(.primary)
-                         + (tour.ghost.isEmpty ? Text("|").fontWeight(.light).foregroundColor(caretOn ? Theme.accent : .clear) : Text(""))
-                         + Text(head).foregroundColor(ghostColors.head)
-                         + Text(String(tour.ghost.dropFirst(head.count))).foregroundColor(ghostColors.tail))
+                        Text("\(Text(tour.typed).foregroundColor(.primary))\(caretText)\(Text(head).foregroundColor(ghostColors.head))\(Text(String(tour.ghost.dropFirst(head.count))).foregroundColor(ghostColors.tail))")
                             .font(.system(size: 15))
                         if !tour.ghost.isEmpty {
                             KeyCap(label: prefs.nextWordShortcut.display, highlighted: true).transition(.opacity)
@@ -847,7 +845,7 @@ struct WalkthroughCard: View {
                 keyHint(.callout, .k("↑ ↓"), .t(L("to move,", "per spostarti,")), .k("↩"), .t(L("or", "o")), .k("1–4"),
                         .t(L("to pick.", "per scegliere.")))
             }
-            (Text(ex.altLead) + Text(tour.chosen).bold().foregroundColor(Theme.accent) + Text(tour.sentenceTail))
+            Text("\(Text(ex.altLead))\(Text(tour.chosen).bold().foregroundColor(Theme.accent))\(Text(tour.sentenceTail))")
                 .font(.system(size: 15))
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -895,8 +893,7 @@ struct WalkthroughCard: View {
                 }
                 HStack(alignment: .lastTextBaseline, spacing: 8) {
                     Image(systemName: "number").foregroundStyle(Theme.violet).frame(width: 18)
-                    (Text(ex.slackPrefix)
-                     + Text(ex.slackGhost).foregroundColor(tour.memoryAccepted ? .primary : ghostColors.tail))
+                    Text("\(Text(ex.slackPrefix))\(Text(ex.slackGhost).foregroundColor(tour.memoryAccepted ? .primary : ghostColors.tail))")
                         .font(.system(size: 13))
                     if tour.memoryAccepted {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.mint).transition(.scale)

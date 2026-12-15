@@ -12,6 +12,14 @@ struct GeneralPane: View {
                     ToggleRow(L("Launch at login", "Avvia al login"), isOn: Binding(get: { settings.prefs.launchAtLogin }, set: setLaunchAtLogin))
                     if let loginError {
                         Text(loginError).font(.caption).foregroundStyle(.red)
+                    } else if settings.prefs.launchAtLogin, LaunchAtLogin.needsApproval {
+                        HStack(spacing: 8) {
+                            Text(L("Waiting for your approval in the system's login items.",
+                                   "In attesa della tua approvazione negli elementi di login del sistema."))
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button(L("Open Login Items", "Apri elementi di login")) { SMAppService.openSystemSettingsLoginItems() }
+                                .controlSize(.small)
+                        }
                     }
                 }
                 ToggleRow(L("Show in menu bar", "Mostra nella barra dei menu"),

@@ -39,6 +39,13 @@ final class AmbientGain: @unchecked Sendable {
     private var hpPrevIn: [Float] = []
     private var hpPrevOut: [Float] = []
     private var emphPrev: [Float] = []
+    private var lastMeterUptime: TimeInterval = 0
+
+    func shouldPublishMeter(at uptime: TimeInterval, minInterval: TimeInterval = 0.08) -> Bool {
+        guard uptime - lastMeterUptime >= minInterval else { return false }
+        lastMeterUptime = uptime
+        return true
+    }
 
     /// Next gain from the measured block RMS: rises quickly on a voice, falls slowly in pauses and echo tails,
     /// but drops fast when the boosted signal would clip (loud, close speech).
@@ -64,36 +71,69 @@ final class AmbientGain: @unchecked Sendable {
         let frames = Int(buffer.frameLength)
         let channels = Int(buffer.format.channelCount)
         copy.frameLength = buffer.frameLength
+        let alpha = prepareFilters(channels: channels, sampleRate: buffer.format.sampleRate)
+        for ch in 0..<channels {
+            filterChannel(ch, frames: frames, alpha: alpha, dst: dst[ch]) { src[ch][$0] }
+        }
+        return (copy, applyGainAndLimit(dst, channels: channels, frames: frames))
+    }
+
+    #if compiler(>=6.4)
+    @available(macOS 27.0, *)
+    func process(_ buffer: AVReadOnlyAudioPCMBuffer) -> (buffer: AVAudioPCMBuffer, rms: Float)? {
+        let channels = Int(buffer.format.channelCount)
+        let stride = max(1, buffer.stride)   // 1 for the input node's deinterleaved float format
+        var frames = buffer.frameLength
+        for ch in 0..<channels {
+            guard case .float(let span) = buffer.channelData(ch) else { return nil }
+            frames = min(frames, span.count / stride)   // never read or gain samples that aren't there
+        }
+        guard frames > 0, channels > 0,
+              let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: AVAudioFrameCount(frames)),
+              let dst = copy.floatChannelData else { return nil }
+        copy.frameLength = AVAudioFrameCount(frames)
+        let alpha = prepareFilters(channels: channels, sampleRate: buffer.format.sampleRate)
+        for ch in 0..<channels {
+            guard case .float(let span) = buffer.channelData(ch) else { return nil }
+            filterChannel(ch, frames: frames, alpha: alpha, dst: dst[ch]) { span[$0 * stride] }
+        }
+        return (copy, applyGainAndLimit(dst, channels: channels, frames: frames))
+    }
+    #endif
+
+    private func prepareFilters(channels: Int, sampleRate: Double) -> Float {
         if hpPrevIn.count != channels {
             hpPrevIn = Array(repeating: 0, count: channels)
             hpPrevOut = Array(repeating: 0, count: channels)
             emphPrev = Array(repeating: 0, count: channels)
         }
-        let sr = buffer.format.sampleRate > 0 ? buffer.format.sampleRate : 48_000
+        let sr = sampleRate > 0 ? sampleRate : 48_000
         let rc = 1 / (2 * Double.pi * Self.highPassHz)
-        let alpha = Float(rc / (rc + 1 / sr))
-        // 1. High-pass + pre-emphasis into `dst` (still unamplified).
-        for ch in 0..<channels {
-            var pIn = hpPrevIn[ch], pOut = hpPrevOut[ch], pE = emphPrev[ch]
-            for i in 0..<frames {
-                let x = src[ch][i]
-                let hp = alpha * (pOut + x - pIn)
-                pIn = x; pOut = hp
-                dst[ch][i] = hp - Self.preEmphasis * pE
-                pE = hp
-            }
-            hpPrevIn[ch] = pIn; hpPrevOut[ch] = pOut; emphPrev[ch] = pE
+        return Float(rc / (rc + 1 / sr))
+    }
+
+    @inline(__always)
+    private func filterChannel(_ ch: Int, frames: Int, alpha: Float, dst: UnsafeMutablePointer<Float>, sample: (Int) -> Float) {
+        var pIn = hpPrevIn[ch], pOut = hpPrevOut[ch], pE = emphPrev[ch]
+        for i in 0..<frames {
+            let x = sample(i)
+            let hp = alpha * (pOut + x - pIn)
+            pIn = x; pOut = hp
+            dst[i] = hp - Self.preEmphasis * pE
+            pE = hp
         }
-        // 2. Level of the cleaned signal drives the gain.
+        hpPrevIn[ch] = pIn; hpPrevOut[ch] = pOut; emphPrev[ch] = pE
+    }
+
+    private func applyGainAndLimit(_ dst: UnsafePointer<UnsafeMutablePointer<Float>>, channels: Int, frames: Int) -> Float {
         var sum: Float = 0
         for i in 0..<frames { let v = dst[0][i]; sum += v * v }
         let rms = frames > 0 ? sqrt(sum / Float(frames)) : 0
         gain = Self.nextGain(current: gain, rms: rms)
-        // 3. Gain with a soft limiter: only peaks are shaped.
         for ch in 0..<channels {
             for i in 0..<frames { dst[ch][i] = tanhf(dst[ch][i] * gain) }
         }
-        return (copy, Self.meterLevel(rms: min(1, rms * gain)))
+        return Self.meterLevel(rms: min(1, rms * gain))
     }
 }
 
@@ -549,16 +589,41 @@ final class AudioContext: ObservableObject {
         }
         converter = conv
         let queue = micQueue, agc = gainControl
-        var lastMicMeter: TimeInterval = 0
+        #if compiler(>=6.4)
+        if #available(macOS 27.0, *) {
+            do {
+                try input.installAudioTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
+                    guard let (boosted, level) = agc.process(buffer) else { return }
+                    if let s = Self.resample(boosted, with: conv, to: target) { queue.push(s) }
+                    if agc.shouldPublishMeter(at: ProcessInfo.processInfo.systemUptime) {
+                        self?.publishLevel(level)
+                    }
+                }
+            } catch {
+                Log.info("audio: microphone tap failed: \(error.localizedDescription)")
+                statusText = error.localizedDescription
+                lastError = error.localizedDescription
+                Settings.shared.prefs.micContextEnabled = false
+                return
+            }
+        } else {
+            input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
+                let (boosted, level) = agc.process(buffer)
+                if let s = Self.resample(boosted, with: conv, to: target) { queue.push(s) }
+                if agc.shouldPublishMeter(at: ProcessInfo.processInfo.systemUptime) {
+                    self?.publishLevel(level)
+                }
+            }
+        }
+        #else
         input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
             let (boosted, level) = agc.process(buffer)
             if let s = Self.resample(boosted, with: conv, to: target) { queue.push(s) }
-            let now = ProcessInfo.processInfo.systemUptime
-            if now - lastMicMeter >= 0.08 {
-                lastMicMeter = now
+            if agc.shouldPublishMeter(at: ProcessInfo.processInfo.systemUptime) {
                 self?.publishLevel(level)
             }
         }
+        #endif
         engine.prepare()
         do { try engine.start() } catch {
             input.removeTap(onBus: 0)
@@ -697,10 +762,14 @@ final class AudioContext: ObservableObject {
                             let me = AudioContext.shared
                             guard mySession == me.session else { return }
                             me.capturesSystemAudio = err == nil
-                            if err != nil { me.sysStream = nil }
+                            if let err {
+                                Log.info("audio: system audio capture failed: \(err.localizedDescription)")
+                                me.sysStream = nil
+                            }
                         }
                     }
                 } catch {
+                    Log.info("audio: system audio setup failed: \(error.localizedDescription)")
                     me.capturesSystemAudio = false
                 }
             }

@@ -141,7 +141,7 @@ final class Memory: ObservableObject {
     }
 
     func delete(_ id: UUID) { episodes.removeAll { $0.id == id }; dirty = true; rebuildIndex(); save() }
-    func deleteAll() { episodes.removeAll(); dirty = true; rebuildIndex(); save() }
+    func deleteAll() { loadPending = false; episodes.removeAll(); dirty = true; rebuildIndex(); save() }
 
     private func rebuildIndex() {
         var idx: [String: [Int]] = [:]
@@ -334,30 +334,40 @@ final class Memory: ObservableObject {
 
     func save() {
         guard dirty, let url else { return }
+        if loadPending { load() }
+        guard !loadPending else { return }   // the saved file can't be read yet: never overwrite it
         dirty = false
         let snapshot = episodes
         io.async {
-            guard let plain = try? JSONEncoder().encode(snapshot),
-                  let sealed = try? AES.GCM.seal(plain, using: History.key()).combined else { return }
+            guard let sealed = EncryptedStore.seal(snapshot) else { return }
             SecureFile.write(sealed, to: url)
         }
     }
 
-    /// Synchronous save (app quitting).
+    /// Synchronous save (app quitting). Waits for a queued write first, so that older snapshot can't land last.
     func flush() {
+        io.sync {}
         guard dirty, let url else { return }
+        if loadPending { load() }
+        guard !loadPending else { return }
         dirty = false
-        guard let plain = try? JSONEncoder().encode(episodes),
-              let sealed = try? AES.GCM.seal(plain, using: History.key()).combined else { return }
+        guard let sealed = EncryptedStore.seal(episodes) else { return }
         SecureFile.write(sealed, to: url)
     }
 
+    /// The file on disk couldn't be read yet (Keychain locked or denied).
+    private var loadPending = false
+
     private func load() {
-        guard let url, let data = SecureFile.read(url),
-              let box = try? AES.GCM.SealedBox(combined: data),
-              let plain = try? AES.GCM.open(box, using: History.key()),
-              let list = try? JSONDecoder().decode([Episode].self, from: plain) else { return }
-        episodes = list
-        prune()
+        guard let url else { return }
+        switch EncryptedStore.load([Episode].self, from: url) {
+        case .loaded(let list):
+            let known = Set(episodes.map(\.id))
+            episodes = list.filter { !known.contains($0.id) } + episodes
+            loadPending = false
+            prune()
+        case .empty: loadPending = false
+        case .unavailable: loadPending = true
+        }
     }
 }

@@ -615,17 +615,25 @@ enum LaunchAtLogin {
     }
 
     static var isEnabled: Bool {
-        if SMAppService.mainApp.status == .enabled { return true }
+        let s = SMAppService.mainApp.status
+        if s == .enabled || s == .requiresApproval { return true }
         return FileManager.default.fileExists(atPath: agentURL.path)
     }
+
+    /// Registered, but the system won't start NexoLLM at login until the user approves it in its login items.
+    static var needsApproval: Bool { SMAppService.mainApp.status == .requiresApproval }
 
     static func setEnabled(_ on: Bool) throws {
         let fm = FileManager.default
         if on {
             do {
                 try SMAppService.mainApp.register()
-                if SMAppService.mainApp.status == .enabled {
+                let s = SMAppService.mainApp.status
+                if s == .enabled || s == .requiresApproval {
                     try? fm.removeItem(at: agentURL)
+                    if s == .requiresApproval {
+                        Log.info("login: registered with SMAppService (awaiting System Settings › Login Items approval)")
+                    }
                     return
                 }
             } catch {

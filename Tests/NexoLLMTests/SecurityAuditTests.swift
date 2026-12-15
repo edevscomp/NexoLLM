@@ -105,6 +105,24 @@ final class SecurityAuditTests: XCTestCase {
         XCTAssertEqual(SystemTextPrefs.Kind.autocorrect.keys, ["NSAutomaticSpellingCorrectionEnabled", "WebAutomaticSpellingCorrectionEnabled"])
         XCTAssertEqual(SystemTextPrefs.Kind.autocorrect.notifications, ["NSAutomaticSpellingCorrectionEnabledChanged"])
     }
+
+    func testMacOS27AccessibilityGuardIsPresent() throws {
+        let ax = try text("Sources/NexoLLM/Accessibility.swift")
+        XCTAssertTrue(ax.contains("kAXTrustedCheckOptionTargetBundleIdentifier"))
+        XCTAssertTrue(ax.contains("kAXTrustedCheckTargetAllApplications"))
+        XCTAssertTrue(ax.contains(".apiDisabled"))
+    }
+
+    func testKeychainErrorsNeverReplaceTheStorageKey() throws {
+        // A locked or denied Keychain must not mint a new key: that would make history and memory unreadable.
+        let history = try text("Sources/NexoLLM/History.swift")
+        XCTAssertTrue(history.contains("guard read.status == errSecItemNotFound"))
+        XCTAssertTrue(history.contains("guard stored == errSecSuccess"))
+        XCTAssertTrue(history.contains("appendingPathExtension(\"unreadable-"))
+        // Accepting a suggestion (Accessibility reads) never runs inside the keyboard event tap.
+        let controller = try text("Sources/NexoLLM/CompletionController.swift")
+        XCTAssertTrue(controller.contains("DispatchQueue.main.async { [weak self] in self?.acceptWord() }"))
+    }
 }
 
 final class MainMenuTests: XCTestCase {

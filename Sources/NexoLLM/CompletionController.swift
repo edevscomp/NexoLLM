@@ -378,7 +378,7 @@ final class CompletionController {
         let app = frontBundleID
 
         if prefs.toggleAppShortcut.matches(key, flags) { togglePause(app); return true }
-        if prefs.forceShortcut.matches(key, flags) { invalidate(); refresh(force: true); return true }
+        if prefs.forceShortcut.matches(key, flags) { invalidate(); DispatchQueue.main.async { [weak self] in self?.refresh(force: true) }; return true }
         if prefs.captureShortcut.matches(key, flags) { captureScreenNow(); return true }
 
         // ⌥Tab: alternatives for the word being written; pressed again, the same key switches Word ⇄ Phrase.
@@ -416,15 +416,18 @@ final class CompletionController {
                 // Smart Tab: at a list marker / indentation Tab keeps indenting (Obsidian, Notes, editors);
                 // the full-completion key still accepts there.
                 if tabIndents { invalidate(); return false }
-                acceptWord(); return true
+                // Accepting reads the field through Accessibility: never inside the event tap, where a frozen app
+                // would stall every keystroke on the system until macOS disables the tap. The key is swallowed now.
+                DispatchQueue.main.async { [weak self] in self?.acceptWord() }
+                return true
             }
-            if prefs.fullCompletionShortcut.matches(key, flags) { acceptAll(); return true }
+            if prefs.fullCompletionShortcut.matches(key, flags) { DispatchQueue.main.async { [weak self] in self?.acceptAll() }; return true }
             if flags.isEmpty, key == kVK_Escape { escape(app: app); return true }
         } else if Date() < chainUntil,
                   prefs.nextWordShortcut.matches(key, flags) || prefs.fullCompletionShortcut.matches(key, flags) {
             // Just accepted the end of a suggestion and the next one is on its way:
             // never let Tab type a tab/space into the document. Kick a refresh if nothing is pending.
-            if !insertPending, !requestInFlight, specKey == nil { refresh(force: true) }
+            if !insertPending, !requestInFlight, specKey == nil { DispatchQueue.main.async { [weak self] in self?.refresh(force: true) } }
             return true
         }
 
@@ -455,6 +458,7 @@ final class CompletionController {
                     suggestionPrefix = suggestionPrefix.map { $0 + typed }
                     tabIndents = false
                     predictedCaret = predictedCaret.map { $0 + (rawTyped as NSString).length }
+                    editSeq += 1   // retire the previous reposition: it waits for a caret that has moved on
                     repositionAfterInsert()
                 }
                 return false
