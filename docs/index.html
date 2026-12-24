@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>NexoLLM — Inline AI autocomplete for every Mac app</title>
+  <meta name="description" content="100% on-device inline AI autocomplete, writing tools and smart web lookup for every app. Free, private, open source (GPL-3.0).">
+  <meta property="og:title" content="NexoLLM — Inline AI autocomplete for every Mac app">
+  <meta property="og:description" content="100% local on-device AI with llama.cpp &amp; whisper.cpp. Zero cloud, zero subscriptions, works offline.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://edevscomp.github.io/NexoLLM/">
+  <meta property="og:image" content="https://raw.githubusercontent.com/edevscomp/NexoLLM/main/showcase/assets/live.png">
+  <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/edevscomp/NexoLLM/main/showcase/assets/icon.png">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f111c;
+      --surface: rgba(255, 255, 255, 0.045);
+      --surface-strong: rgba(255, 255, 255, 0.075);
+      --border: rgba(255, 255, 255, 0.11);
+      --text: #f3f5fc;
+      --muted: #a6aec8;
+      --accent: #596bf2;
+      --accent-hover: #6d7df7;
+      --mint: #38b885;
+      --radius: 14px;
+      accent-color: var(--accent);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(900px 520px at 15% -5%, rgba(89, 107, 242, 0.28), transparent 60%),
+        radial-gradient(760px 480px at 88% 8%, rgba(42, 126, 176, 0.20), transparent 58%),
+        radial-gradient(680px 460px at 78% 88%, rgba(182, 76, 128, 0.16), transparent 60%),
+        var(--bg);
+      background-attachment: fixed;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+
+    .wrap {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+    }
+
+    header.nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 8px 0 36px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      font-weight: 650;
+      font-size: 1.05rem;
+      letter-spacing: -0.01em;
+    }
+
+    .brand img {
+      border-radius: 9px;
+      display: block;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .nav-links a {
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+
+    .nav-links a:hover,
+    .nav-links a:focus-visible {
+      color: var(--text);
+    }
+
+    .hero {
+      text-align: center;
+      padding: 8px 0 40px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 13px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #c8d0ff;
+      background: rgba(89, 107, 242, 0.16);
+      border: 1px solid rgba(89, 107, 242, 0.36);
+      margin-bottom: 18px;
+    }
+
+    .pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--mint);
+    }
+
+    h1 {
+      margin: 0 auto 14px;
+      max-width: 760px;
+      font-size: clamp(2.1rem, 5vw, 3.35rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      font-weight: 750;
+    }
+
+    .lead {
+      margin: 0 auto 28px;
+      max-width: 640px;
+      color: var(--muted);
+      font-size: clamp(1rem, 2.2vw, 1.15rem);
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 46px;
+      padding: 0 22px;
+      border-radius: 11px;
+      font-weight: 600;
+      font-size: 0.96rem;
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 10px 28px rgba(89, 107, 242, 0.32);
+    }
+
+    .btn-primary:hover,
+    .btn-primary:focus-visible {
+      background: var(--accent-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-ghost {
+      background: var(--surface);
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    .btn-ghost:hover,
+    .btn-ghost:focus-visible {
+      background: var(--surface-strong);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+
+    .brew-box {
+      max-width: 740px;
+      margin: 0 auto 36px;
+      padding: 10px 12px 10px 16px;
+      border-radius: 12px;
+      background: rgba(14, 16, 26, 0.78);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: left;
+    }
+
+    .brew-box code {
+      font-family: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+      font-size: 0.84rem;
+      color: #d9e0ff;
+      overflow-x: auto;
+      white-space: nowrap;
+      scrollbar-width: thin;
+      padding-block: 4px;
+    }
+
+    .copy {
+      position: relative;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .copy-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-inline-size: 40px;
+      min-block-size: 36px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-strong);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .copy-button:hover,
+    .copy-button:focus-visible {
+      background: rgba(89, 107, 242, 0.25);
+      border-color: rgba(89, 107, 242, 0.6);
+    }
+
+    .copy-button .check-icon { display: none; }
+    .copy-button[data-copied] .copy-icon { display: none; }
+    .copy-button[data-copied] .check-icon { display: inline; color: var(--mint); }
+    .copy-button[data-failed] { border-color: #eb5c73; }
+
+    .tip {
+      position: absolute;
+      inset-block-end: calc(100% + 8px);
+      inset-inline-end: 0;
+      padding: 4px 10px;
+      border-radius: 7px;
+      background: #1c2033;
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 0.78rem;
+      font-weight: 600;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(3px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+
+    .copy-button[data-copied] + .tip,
+    .copy-button[data-failed] + .tip {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hero-media {
+      margin: 0 auto;
+      max-width: 860px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+      background: #141726;
+    }
+
+    .hero-media img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin: 44px 0;
+    }
+
+    .card {
+      padding: 20px 22px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .card h2,
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.05rem;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    .kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 0.82em;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text);
+    }
+
+    .install-note {
+      margin: 36px 0 48px;
+      padding: 22px 24px;
+      border-radius: var(--radius);
+      background: rgba(89, 107, 242, 0.08);
+      border: 1px solid rgba(89, 107, 242, 0.28);
+    }
+
+    .install-note h2 {
+      margin: 0 0 8px;
+      font-size: 1.08rem;
+      font-weight: 650;
+    }
+
+    .install-note p {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    .install-note ol {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--text);
+      font-size: 0.94rem;
+    }
+
+    .install-note li + li { margin-top: 6px; }
+
+    .section-title {
+      text-align: center;
+      margin: 48px 0 18px;
+      font-size: 1.45rem;
+      letter-spacing: -0.02em;
+    }
+
+    .showcase-img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.36);
+      margin-bottom: 24px;
+    }
+
+    footer {
+      margin-top: 56px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    footer .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    footer a { text-decoration: none; }
+    footer a:hover,
+    footer a:focus-visible { color: var(--text); }
+
+    @media (max-width: 640px) {
+      .nav-links { gap: 12px; font-size: 0.86rem; }
+      .brew-box { flex-direction: column; align-items: stretch; }
+      .copy { align-self: flex-end; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .btn, .copy-button, .tip { transition: none; }
+      .btn-primary:hover { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="nav">
+      <a class="brand" href="https://github.com/edevscomp/NexoLLM">
+        <img src="https://raw.githubusercontent.com/edevscomp/NexoLLM/main/showcase/assets/icon.png" width="32" height="32" alt="">
+        <span>NexoLLM</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#install">First launch</a>
+        <a href="#features">Features</a>
+        <a href="https://github.com/edevscomp/NexoLLM">GitHub</a>
+        <a href="https://github.com/edevscomp/NexoLLM/releases/latest">Releases</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="pill"><span class="dot" aria-hidden="true"></span> v0.9.6 &middot; Free &amp; Open Source (GPL-3.0)</div>
+        <h1>Inline AI autocomplete for every Mac app.</h1>
+        <p class="lead">
+          100% on-device with <strong>llama.cpp</strong> &amp; <strong>whisper.cpp</strong>.
+          Press <span class="kbd">Tab</span> to finish your sentence in Mail, Notes, Obsidian, chats or the browser &mdash; completely offline.
+        </p>
+
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/edevscomp/NexoLLM/releases/latest/download/NexoLLM-macos.dmg">
+            Download DMG (v0.9.6)
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/edevscomp/NexoLLM">
+            View Source on GitHub
+          </a>
+        </div>
+
+        <div class="brew-box">
+          <code id="brew-cmd">brew tap edevscomp/nexollm https://github.com/edevscomp/NexoLLM &amp;&amp; brew install --cask edevscomp/nexollm/nexollm</code>
+          <span class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="brew-cmd" aria-label="Copy Homebrew install command">
+              <span class="copy-icon" aria-hidden="true">Copy</span>
+              <span class="check-icon" aria-hidden="true">&#10003; Copied</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+
+        <!-- Replace this <img> with <video autoplay muted loop playsinline> once the 25s demo video is ready -->
+        <div class="hero-media">
+          <img
+            src="https://raw.githubusercontent.com/edevscomp/NexoLLM/main/showcase/assets/live.png"
+            width="850"
+            height="366"
+            fetchpriority="high"
+            alt="NexoLLM suggesting the rest of a sentence inline in grey after the cursor, accepted with Tab">
+        </div>
+      </section>
+
+      <section id="features" class="grid-3" aria-label="Key highlights">
+        <article class="card">
+          <h2>100% Local &amp; Private</h2>
+          <p>Runs entirely on your Mac GPU &amp; CPU. Zero cloud calls while typing, encrypted local memory (AES-256-GCM), and password fields are always ignored.</p>
+        </article>
+        <article class="card">
+          <h2>Zero Subscriptions</h2>
+          <p>Free forever and GPL-3.0 open source. Automatically switches between Gemma 4 E4B on power and E2B on battery, and sleeps at 0% idle CPU.</p>
+        </article>
+        <article class="card">
+          <h2>Works in Every App</h2>
+          <p><span class="kbd">Tab</span> next word, <span class="kbd">&#x21E7;Tab</span> full phrase, <span class="kbd">&#x2325;Tab</span> alternatives, <span class="kbd">&#x2303;&#x2325;M</span> writing tools in 6 languages, <span class="kbd">&#x2303;&#x2325;L</span> smart web lookup.</p>
+        </article>
+      </section>
+
+      <section id="install" class="install-note" aria-labelledby="install-heading">
+        <h2 id="install-heading">First launch: how to open NexoLLM (unsigned indie build)</h2>
+        <p>NexoLLM is a solo indie open-source project and isn&rsquo;t Apple-notarized yet (every release is still signed with NexoLLM&rsquo;s own Ed25519 key and 100% auditable on GitHub).</p>
+        <ol>
+          <li>Install with the <strong>Homebrew</strong> command above, or open <code>NexoLLM-macos.dmg</code> and drag <strong>NexoLLM</strong> to <strong>Applications</strong>.</li>
+          <li>On the very first launch, open <strong>System Settings &rarr; Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong> once.</li>
+          <li>Grant <strong>Accessibility</strong> permission when prompted so NexoLLM can display inline suggestions in any text field.</li>
+        </ol>
+      </section>
+
+      <h2 class="section-title">Overlays &amp; Dashboard</h2>
+      <img
+        class="showcase-img"
+        src="https://raw.githubusercontent.com/edevscomp/NexoLLM/main/showcase/assets/overlays.png"
+        width="1633"
+        height="1196"
+        loading="lazy"
+        alt="Inline ghost completion, Alternatives popover, Quick Menu with Writing Tools, and Smart Web Lookup card">
+      <img
+        class="showcase-img"
+        src="https://raw.githubusercontent.com/edevscomp/NexoLLM/main/showcase/assets/dashboard.png"
+        width="2314"
+        height="850"
+        loading="lazy"
+        alt="NexoLLM Dashboard showing Models and Awareness pages side by side">
+    </main>
+
+    <footer>
+      <span>NexoLLM &middot; GPL-3.0 &middot; Windows &amp; Linux in development</span>
+      <div class="links">
+        <a href="https://github.com/edevscomp/NexoLLM">GitHub</a>
+        <a href="https://github.com/edevscomp/NexoLLM/blob/main/PRIVACY.md">Privacy</a>
+        <a href="https://github.com/edevscomp/NexoLLM/blob/main/SECURITY.md">Security</a>
+        <a href="https://github.com/edevscomp/NexoLLM/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://www.buymeacoffee.com/edevs">Buy me a coffee</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const timers = new WeakMap();
+    let lastMessage = '';
+
+    function report(button, ok) {
+      const tip = button.nextElementSibling;
+      clearTimeout(timers.get(button));
+      button.removeAttribute('data-copied');
+      button.removeAttribute('data-failed');
+      let message = ok ? 'Copied' : 'Copy failed';
+      if (message === lastMessage) message += '\u00A0';
+      lastMessage = message;
+      tip.textContent = '';
+      void button.offsetWidth;
+      button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+      requestAnimationFrame(() => { tip.textContent = message; });
+      timers.set(button, setTimeout(() => {
+        button.removeAttribute('data-copied');
+        button.removeAttribute('data-failed');
+        tip.textContent = '';
+      }, 2000));
+    }
+
+    async function copy(button, target) {
+      const text = target.innerText.trim();
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        report(button, true);
+      } catch {
+        report(button, false);
+      }
+    }
+
+    document.addEventListener('command', (event) => {
+      if (event.command === '--copy') copy(event.source, event.target);
+    }, true);
+
+    if (!('CommandEvent' in window)) {
+      document.addEventListener('click', (event) => {
+        if (event.defaultPrevented) return;
+        const button = event.target.closest('button[command="--copy"]');
+        if (!button) return;
+        const target = document.getElementById(button.getAttribute('commandfor'));
+        if (target) copy(button, target);
+      });
+    }
+  </script>
+</body>
+</html>
