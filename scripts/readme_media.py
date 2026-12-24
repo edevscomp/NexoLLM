@@ -81,6 +81,15 @@ def load_rgba(name: str) -> Image.Image:
     return Image.open(render_dir / name).convert("RGBA")
 
 
+def load_pane(name: str) -> Image.Image:
+    """Settings pane render + the window's traffic lights (zoom is greyed out: the window has a fixed size)."""
+    img = load_rgba(name)
+    d = ImageDraw.Draw(img)
+    for cx, color in ((40, (255, 95, 87)), (80, (254, 188, 46)), (120, (92, 92, 98))):
+        d.ellipse([cx - 12, 36, cx + 12, 60], fill=color + (255,))
+    return img
+
+
 # 1. `live.png`: static hero — the grey inline suggestion after the cursor, accepted with Tab
 live = load_rgba("glass-hero-dark.png")
 pad_x, pad_y = 110, 96
@@ -115,15 +124,15 @@ bento.resize((bento.width // 2, bento.height // 2), Image.LANCZOS).save(out_dir 
 print(f"Wrote {out_dir / 'overlays.png'}")
 
 # 3. `insights.png`: Soft pastel stacked histogram + hover tooltip + Words by App on wallpaper
-insights = load_rgba("pane-statistics-dark.png")
+insights = load_pane("pane-statistics-dark.png")
 ins_canvas = wallpaper(insights.width + 240, insights.height + 220, seed_shift=0.6)
 place(ins_canvas, insights, 120, 110, radius=32, glass_blend=0.70)
 ins_canvas.resize((ins_canvas.width // 2, ins_canvas.height // 2), Image.LANCZOS).save(out_dir / "insights.png", optimize=True)
 print(f"Wrote {out_dir / 'insights.png'}")
 
 # 4. `settings.png`: Side-by-side Models + Context/Awareness windows on wallpaper (like ftop's settings.png)
-models = load_rgba("pane-models-dark.png")
-context = load_rgba("pane-context-dark.png")
+models = load_pane("pane-models-dark.png")
+context = load_pane("pane-context-dark.png")
 s_edge, s_gap = 110, 88
 s_canvas = wallpaper(models.width + context.width + s_gap + s_edge * 2, models.height + s_edge * 2, seed_shift=-0.4)
 place(s_canvas, models, s_edge, s_edge, radius=32, glass_blend=0.70)
@@ -132,7 +141,7 @@ s_canvas.resize((s_canvas.width // 2, s_canvas.height // 2), Image.LANCZOS).save
 print(f"Wrote {out_dir / 'settings.png'}")
 
 # 5. `memory.png`: Memory & Per-App Style pane on wallpaper
-personalization = load_rgba("pane-personalization-dark.png")
+personalization = load_pane("pane-personalization-dark.png")
 m_canvas = wallpaper(personalization.width + 240, personalization.height + 220, seed_shift=0.9)
 place(m_canvas, personalization, 120, 110, radius=32, glass_blend=0.70)
 m_canvas.resize((m_canvas.width // 2, m_canvas.height // 2), Image.LANCZOS).save(out_dir / "memory.png", optimize=True)

@@ -17,7 +17,7 @@ NexoLLM sits quietly in the background and suggests the rest of your sentence in
 
 - **Alternatives (`⌥Tab`)** — lists other words for the one under your cursor; press again (or use <kbd>←</kbd> <kbd>→</kbd>) to switch between single words and full ways to finish the sentence.
 - **Quick Menu & Writing Tools (`⌃⌥M`)** — opens right at the caret, driven entirely from the keyboard. Improve writing, fix grammar, make formal, shorten or translate in place across **six active languages** (`English`, `Italiano`, `Español`, `Français`, `Deutsch`, `Português`).
-- **Smart Web Lookup (`⌃⌥L`)** — highlight an idiom, term or question anywhere to get a concise local summary with usage examples and linked sources from Wikipedia, Wiktionary, Wikiquote and news headlines.
+- **Smart Web Lookup (`⌃⌥L`)** — highlight an idiom, term or question anywhere to get a concise local summary with usage examples and linked sources from Wikipedia, Wiktionary, Wikiquote and news headlines. Acronyms and product names are kept as written, idioms are recognized as expressions, and when nothing matches you get a clear card with a one-click web search instead of a dead end.
 
 <p align="center">
 <img src="showcase/assets/overlays.png" width="920" alt="Inline ghost completion, Alternatives popover, Quick Menu with Writing Tools, and Smart Web Lookup card">
@@ -32,8 +32,10 @@ Every suggestion, rewrite, translation and summary is computed on your own GPU a
 - **On-device Audio Context *(optional)*** — transcribes room or call audio locally via Whisper with automatic multilingual detection across all 6 languages (`Auto`, `EN`, `IT`, `ES`, `FR`, `DE`, `PT`). Audio is never saved or transmitted.
 - **Per-app tone & encrypted memory** — adapts to how you write in each app and keeps short, fading topic notes encrypted at rest with **AES-256-GCM** (key stored in your OS credential store). Password fields and secret tokens are scrubbed and ignored.
 
+Everything is configured from one compact **Dashboard**: a sidebar with every page one click away, a live engine status in the top bar, and a window you can drag from any empty spot.
+
 <p align="center">
-<img src="showcase/assets/settings.png" width="920" alt="Local GGUF Models and Awareness settings side by side">
+<img src="showcase/assets/settings.png" width="920" alt="NexoLLM Dashboard: the Models page and the Awareness page side by side">
 </p>
 
 ## Insights
@@ -41,7 +43,7 @@ Every suggestion, rewrite, translation and summary is computed on your own GPU a
 The **Insights** view tracks words accepted with <kbd>Tab</kbd> and <kbd>⇧Tab</kbd> locally on your machine, breaking daily activity into a soft pastel stacked histogram by application with hover details — zero telemetry leaves your computer.
 
 <p align="center">
-<img src="showcase/assets/insights.png" width="840" alt="Insights view with soft pastel stacked column histogram and per-app word counts">
+<img src="showcase/assets/insights.png" width="840" alt="Insights page of the NexoLLM Dashboard with a soft pastel stacked column histogram and per-app word counts">
 </p>
 
 ## Footprint
