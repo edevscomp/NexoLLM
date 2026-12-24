@@ -16,4 +16,4 @@ python3 scripts/readme_media.py "$WORK" showcase/assets
 cp build.noindex/NexoLLM.app/Contents/Resources/AppIcon.icns /tmp/nexo_icon.icns
 sips -s format png -z 256 256 /tmp/nexo_icon.icns --out showcase/assets/icon.png >/dev/null 2>&1 || true
 rm -f /tmp/nexo_icon.icns
-echo "Done: regenerated showcase/assets/{icon.png,live.png,overlays.png,insights.png,settings.png,memory.png}"
+echo "Done: regenerated showcase/assets/{icon.png,live.png,overlays.png,dashboard.png,dashboard-insights.png}"

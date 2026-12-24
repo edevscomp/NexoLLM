@@ -123,26 +123,23 @@ place(bento, lookup, edge + hero.width + col_gap, right_y0 + qmenu.height + row_
 bento.resize((bento.width // 2, bento.height // 2), Image.LANCZOS).save(out_dir / "overlays.png", optimize=True)
 print(f"Wrote {out_dir / 'overlays.png'}")
 
-# 3. `insights.png`: Soft pastel stacked histogram + hover tooltip + Words by App on wallpaper
-insights = load_pane("pane-statistics-dark.png")
-ins_canvas = wallpaper(insights.width + 240, insights.height + 220, seed_shift=0.6)
-place(ins_canvas, insights, 120, 110, radius=32, glass_blend=0.70)
-ins_canvas.resize((ins_canvas.width // 2, ins_canvas.height // 2), Image.LANCZOS).save(out_dir / "insights.png", optimize=True)
-print(f"Wrote {out_dir / 'insights.png'}")
+# 3. `dashboard-insights.png`: Insights page of the Dashboard (stacked histogram + hover tooltip + words by app)
+def single(name: str, out: str, shift: float):
+    pane = load_pane(name)
+    canvas = wallpaper(pane.width + 240, pane.height + 220, seed_shift=shift)
+    place(canvas, pane, 120, 110, radius=32, glass_blend=0.70)
+    canvas.resize((canvas.width // 2, canvas.height // 2), Image.LANCZOS).save(out_dir / out, optimize=True)
+    print(f"Wrote {out_dir / out}")
 
-# 4. `settings.png`: Side-by-side Models + Context/Awareness windows on wallpaper (like ftop's settings.png)
+
+single("pane-statistics-dark.png", "dashboard-insights.png", 0.6)
+
+# 4. `dashboard.png`: two Dashboard windows side by side (Models + Awareness)
 models = load_pane("pane-models-dark.png")
 context = load_pane("pane-context-dark.png")
 s_edge, s_gap = 110, 88
 s_canvas = wallpaper(models.width + context.width + s_gap + s_edge * 2, models.height + s_edge * 2, seed_shift=-0.4)
 place(s_canvas, models, s_edge, s_edge, radius=32, glass_blend=0.70)
 place(s_canvas, context, s_edge + models.width + s_gap, s_edge, radius=32, glass_blend=0.70)
-s_canvas.resize((s_canvas.width // 2, s_canvas.height // 2), Image.LANCZOS).save(out_dir / "settings.png", optimize=True)
-print(f"Wrote {out_dir / 'settings.png'}")
-
-# 5. `memory.png`: Memory & Per-App Style pane on wallpaper
-personalization = load_pane("pane-personalization-dark.png")
-m_canvas = wallpaper(personalization.width + 240, personalization.height + 220, seed_shift=0.9)
-place(m_canvas, personalization, 120, 110, radius=32, glass_blend=0.70)
-m_canvas.resize((m_canvas.width // 2, m_canvas.height // 2), Image.LANCZOS).save(out_dir / "memory.png", optimize=True)
-print(f"Wrote {out_dir / 'memory.png'}")
+s_canvas.resize((s_canvas.width // 2, s_canvas.height // 2), Image.LANCZOS).save(out_dir / "dashboard.png", optimize=True)
+print(f"Wrote {out_dir / 'dashboard.png'}")

@@ -35,7 +35,7 @@ Every suggestion, rewrite, translation and summary is computed on your own GPU a
 Everything is configured from one compact **Dashboard**: a sidebar with every page one click away, a live engine status in the top bar, and a window you can drag from any empty spot.
 
 <p align="center">
-<img src="showcase/assets/settings.png" width="920" alt="NexoLLM Dashboard: the Models page and the Awareness page side by side">
+<img src="showcase/assets/dashboard.png" width="920" alt="NexoLLM Dashboard: the Models page and the Awareness page side by side">
 </p>
 
 ## Insights
@@ -43,7 +43,7 @@ Everything is configured from one compact **Dashboard**: a sidebar with every pa
 The **Insights** view tracks words accepted with <kbd>Tab</kbd> and <kbd>⇧Tab</kbd> locally on your machine, breaking daily activity into a soft pastel stacked histogram by application with hover details — zero telemetry leaves your computer.
 
 <p align="center">
-<img src="showcase/assets/insights.png" width="840" alt="Insights page of the NexoLLM Dashboard with a soft pastel stacked column histogram and per-app word counts">
+<img src="showcase/assets/dashboard-insights.png" width="840" alt="Insights page of the NexoLLM Dashboard with a soft pastel stacked column histogram and per-app word counts">
 </p>
 
 ## Footprint
