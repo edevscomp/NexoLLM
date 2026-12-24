@@ -21,9 +21,13 @@ final class LLMEngine: @unchecked Sendable {
     let generation = Generation()
     /// Cancels speculative look-ahead requests independently, so accepting a word doesn't kill them.
     let specGeneration = Generation()
-    /// Cancels explicit user tasks (writing tools, web lookup summaries) only. Typing, focus or app switches
-    /// bump `generation`, never this: closing the lookup bar must not kill the answer being written.
+    /// Cancels explicit user tasks (writing tools) only. Typing, focus or app switches bump `generation`,
+    /// never this: closing the lookup bar must not kill the answer being written.
     let taskGeneration = Generation()
+    /// Dedicated lane for Web Lookup summaries so synonyms or rewrites never cancel an active lookup.
+    let lookupGeneration = Generation()
+    /// Dedicated lane for synonyms so rewrites or lookups never cancel them.
+    let synonymGeneration = Generation()
     var onStateChange: ((State) -> Void)?
 
     private let stateLock = NSLock()
@@ -84,7 +88,7 @@ final class LLMEngine: @unchecked Sendable {
     func load(path: String, completion: (() -> Void)? = nil) {
         state = .loading
         modelPath = path
-        generation.next(); specGeneration.next(); taskGeneration.next()
+        generation.next(); specGeneration.next(); taskGeneration.next(); lookupGeneration.next(); synonymGeneration.next()
         queue.async { [self] in
             defer { if let completion { DispatchQueue.main.async(execute: completion) } }
             unloadLocked()
@@ -195,7 +199,7 @@ final class LLMEngine: @unchecked Sendable {
     /// Frees the model's memory (weights + KV cache) while keeping the path for a quick reload.
     func unload() {
         guard case .ready(let name) = state else { return }
-        generation.next(); specGeneration.next(); taskGeneration.next()
+        generation.next(); specGeneration.next(); taskGeneration.next(); lookupGeneration.next(); synonymGeneration.next()
         queue.async { [self] in
             guard case .ready = state else { return }
             unloadLocked()
@@ -205,7 +209,7 @@ final class LLMEngine: @unchecked Sendable {
 
     /// Frees the model synchronously. Call before the process exits, or ggml-metal asserts.
     func shutdown() {
-        generation.next(); specGeneration.next(); taskGeneration.next()
+        generation.next(); specGeneration.next(); taskGeneration.next(); lookupGeneration.next(); synonymGeneration.next()
         queue.sync { unloadLocked() }
     }
 
@@ -260,9 +264,9 @@ final class LLMEngine: @unchecked Sendable {
 
     func complete(prompt: String, header: String = "", mustStartWithSpace: Bool = false, heal: String = "",
                   maxTokens: Int, id: Int, speculative: Bool = false, instruction: Bool = false,
-                  completion: @escaping (Completion?) -> Void) {
+                  gen: Generation? = nil, completion: @escaping (Completion?) -> Void) {
         queue.async { [self] in
-            activeGen = speculative ? specGeneration : (instruction ? taskGeneration : generation)
+            activeGen = gen ?? (speculative ? specGeneration : (instruction ? taskGeneration : generation))
             let result = generateLocked(prompt: prompt, header: header, mustStartWithSpace: mustStartWithSpace,
                                         heal: Array(heal.utf8), maxTokens: maxTokens, id: id, instruction: instruction)
             activeGen = nil

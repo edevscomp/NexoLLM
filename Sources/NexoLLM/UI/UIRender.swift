@@ -63,8 +63,8 @@ enum UIRender {
 
         StackedPastelHistogram.previewHoverBucketIndex = 2
         for pane in SettingsPane.allCases {
-            let h: CGFloat = pane == .statistics ? 790 : 720
-            render(SettingsRootView(actions: actions, initial: pane), size: NSSize(width: 980, height: h),
+            let h: CGFloat = pane == .statistics ? 790 : 740
+            render(SettingsRootView(actions: actions, initial: pane), size: NSSize(width: 1080, height: h),
                    to: "\(outDir)/pane-\(pane.rawValue)-\(theme).png")
         }
         StackedPastelHistogram.previewHoverBucketIndex = nil
@@ -73,7 +73,7 @@ enum UIRender {
             exit(0)
         }
 
-        let settingsSize = CGSize(width: 900, height: 760)
+        let settingsSize = CGSize(width: 1080, height: 740)
         for pane in [SettingsPane.setup, .models, .personalization, .context] {
             render(ShowcaseFrame(size: settingsSize) { SettingsRootView(actions: actions, initial: pane) },
                    size: frameSize(settingsSize), to: "\(outDir)/settings-\(pane.rawValue)-\(theme).png")

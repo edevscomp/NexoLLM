@@ -530,6 +530,7 @@ enum AX {
         }
         let pid = app.processIdentifier
         let bundleID = app.bundleIdentifier ?? ""
+        TextInjector.flushPendingClipboardRestore()
         let pb = NSPasteboard.general
         let savedCount = pb.changeCount
         let savedItems = Pasteboards.snapshot(pb)

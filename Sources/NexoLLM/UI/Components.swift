@@ -90,10 +90,12 @@ struct SettingRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(title).font(.system(size: 13, weight: .medium))
+                    Text(title)
+                        .font(.system(size: 13, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
                     if let info, !info.isEmpty { InfoButton(text: info) }
                 }
                 if let detail, !detail.isEmpty {
@@ -104,8 +106,9 @@ struct SettingRow<Control: View>: View {
                         .truncationMode(.middle)
                 }
             }
-            Spacer(minLength: 12)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             control
+                .layoutPriority(1)
         }
         .padding(.leading, indent ? 22 : 0)
         .overlay(alignment: .leading) {

@@ -156,6 +156,11 @@ final class ModelManager: NSObject, ObservableObject {
         let fm = FileManager.default
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        if downloads.isEmpty {
+            for url in files where url.pathExtension == "part" {
+                try? fm.removeItem(at: url)
+            }
+        }
         installed = files.filter { $0.pathExtension == "gguf" }.map { url in
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
             return Installed(path: url.path, bytes: size)
@@ -222,9 +227,11 @@ final class ModelManager: NSObject, ObservableObject {
     // MARK: Downloading
 
     private var useAfterDownload: [String: Bool] = [:]
+    private var cancelledIDs = Set<String>()
 
     func download(_ m: CatalogModel, thenUseFor battery: Bool? = nil) {
         guard tasks[m.id] == nil else { return }
+        cancelledIDs.remove(m.id)
         if let battery { useAfterDownload[m.id] = battery }
         let free = (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             .volumeAvailableCapacityForImportantUsage) ?? Int64.max
@@ -243,7 +250,11 @@ final class ModelManager: NSObject, ObservableObject {
     }
 
     func cancel(_ m: CatalogModel) {
-        tasks[m.id]?.cancel()
+        cancelledIDs.insert(m.id)
+        if let t = tasks[m.id] {
+            models.removeValue(forKey: t.taskIdentifier)
+            t.cancel()
+        }
         tasks[m.id] = nil
         downloads[m.id] = nil
         useAfterDownload[m.id] = nil
@@ -259,6 +270,10 @@ final class ModelManager: NSObject, ObservableObject {
                 mgr.tasks[m.id] = nil
                 mgr.downloads[m.id] = nil
                 mgr.lastUIUpdate[m.id] = nil
+                if mgr.cancelledIDs.remove(m.id) != nil {
+                    try? FileManager.default.removeItem(at: file)
+                    return
+                }
                 guard ok else {
                     try? FileManager.default.removeItem(at: file)
                     mgr.error = L("\(m.name) didn't match its checksum and was discarded. Try again.", "\(m.name) non corrisponde al checksum ed è stato scartato. Riprova.")

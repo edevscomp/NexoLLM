@@ -4,6 +4,13 @@ Every release of NexoLLM, newest first. Versions follow [Semantic Versioning](ht
 NexoLLM is in early-stage development: until 1.0 a minor version (0.x.0) can refine behavior, and a patch (0.x.y) only fixes things.
 The build number in parentheses grows with every commit.
 
+## [0.9.6] - 2026-12-24
+
+### Fixed draggable Dashboard UI, Web Lookup overhaul & reliability fixes
+- Always-on fixed-size Dashboard window (`1080 × 740`) with crisp sidebar navigation, dedicated pages free of text clipping, and drag-anywhere support across non-interactive surfaces (top bar, sidebar, and page margins) without interfering with controls or scrollbars.
+- Overhauled **Smart Web Lookup (`⌃⌥L`)**: smarter query normalization preserving acronyms and brand/tech terms, idiom and expression detection, multi-candidate Wikipedia resolution that filters disambiguation pages, a dedicated non-blocking AI summary lane, a clickable DuckDuckGo fallback, and an inline error card.
+- App-wide reliability improvements: independent synonym lane (`⌥Tab`) preventing stale popovers, safer clipboard paste/restore timing with flush before subsequent copies, automatic cleanup of orphaned `.part` model downloads with cancel-during-verify protection, atomic single-instance process lock, and IME/browser buffer safety guards.
+
 ## [0.9.5] - 2026-12-16
 
 ### Ready for macOS 27.3, safer saved data & a smoother Tab

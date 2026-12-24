@@ -658,4 +658,22 @@ final class SuggestionTextTests: XCTestCase {
             ""
         )
     }
+
+    func testWebLookupNormalizationBrandsTechTermsAndSummaryClean() {
+        XCTAssertEqual(WebLookup.normalizedSearchQuery("meetnixi"), "meetnixi")
+        XCTAssertEqual(WebLookup.normalizedSearchQuery("nexollm"), "nexollm")
+        XCTAssertEqual(WebLookup.normalizedSearchQuery("swiftui"), "swiftui")
+        XCTAssertEqual(WebLookup.normalizedSearchQuery("coaa sta succednedo in palestina?").lowercased(), "cosa sta succedendo in palestina")
+        XCTAssertEqual(WebLookup.contentWords(in: "cosa sta succedendo in palestina"), ["palestina"])
+        XCTAssertEqual(WebLookup.contentWords(in: "differenza tra RAM e CPU"), ["differenza", "ram", "cpu"])
+        XCTAssertEqual(WebLookup.contentWords(in: "cos'è AI"), ["cos", "ai"])
+        XCTAssertTrue(WebLookup.isIdiomQuery("avere il coltello fra i denti", isQA: false))
+        XCTAssertFalse(WebLookup.isIdiomQuery("teorema di Pitagora", isQA: false))
+        XCTAssertFalse(WebLookup.isIdiomQuery("Apple M4 chip", isQA: false))
+        XCTAssertEqual(
+            WebLookup.cleanAISummary("\nSummary: \"L'espressione \"x\" significa vantaggio.\""),
+            "L'espressione \"x\" significa vantaggio."
+        )
+        XCTAssertEqual(WebLookup.summaryLanguage(for: "SwiftUI", appLanguage: "it"), "it")
+    }
 }

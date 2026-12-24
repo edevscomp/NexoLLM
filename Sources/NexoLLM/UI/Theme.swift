@@ -89,49 +89,56 @@ extension EnvironmentValues {
 }
 
 /// Scrollable page of glass sections, with the pane's hero header on top.
-/// In Fullscreen mode, expands to fill the wide workspace and arranges sections in a 2-column dashboard grid.
+/// Automatically arranges sections in a 2-column grid only when the workspace is genuinely wide enough (`>= 920 pt`),
+/// using `minimum: 0` so content can never overflow or clip past the window bounds.
 struct GlassPage<Content: View>: View {
     var showsHeader = true
     @ViewBuilder var content: Content
     @Environment(\.settingsPane) private var pane
-    @ObservedObject private var windowState = WindowState.shared
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                if showsHeader, let pane { PageHeader(pane: pane) }
-                if windowState.isFullScreen, #available(macOS 15.0, *) {
-                    Group(subviews: content) { subviews in
-                        if subviews.count >= 2 {
-                            let hasHero = subviews.count >= 3
-                            if hasHero { subviews[0] }
-                            LazyVGrid(
-                                columns: [
-                                    GridItem(.flexible(minimum: 380), spacing: 20, alignment: .top),
-                                    GridItem(.flexible(minimum: 380), spacing: 20, alignment: .top),
-                                ],
-                                alignment: .leading,
-                                spacing: 20
-                            ) {
-                                ForEach(hasHero ? Array(subviews.dropFirst()) : Array(subviews)) { sub in
-                                    sub.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        GeometryReader { geo in
+            let avail = geo.size.width
+            let hPad: CGFloat = avail >= 700 ? 28 : 20
+            let useGrid = avail >= 920
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if showsHeader, let pane { PageHeader(pane: pane) }
+                    if useGrid, #available(macOS 15.0, *) {
+                        Group(subviews: content) { subviews in
+                            if subviews.count >= 2 {
+                                let hasHero = subviews.count >= 3
+                                if hasHero { subviews[0] }
+                                LazyVGrid(
+                                    columns: [
+                                        GridItem(.flexible(minimum: 0), spacing: 20, alignment: .top),
+                                        GridItem(.flexible(minimum: 0), spacing: 20, alignment: .top),
+                                    ],
+                                    alignment: .leading,
+                                    spacing: 20
+                                ) {
+                                    ForEach(hasHero ? Array(subviews.dropFirst()) : Array(subviews)) { sub in
+                                        sub.frame(maxWidth: .infinity, alignment: .topLeading)
+                                    }
                                 }
+                            } else {
+                                content
                             }
-                        } else {
-                            content
                         }
+                    } else {
+                        content
                     }
-                } else {
-                    content
                 }
+                .padding(.horizontal, hPad)
+                .padding(.top, 18)
+                .padding(.bottom, 34)
+                .frame(maxWidth: useGrid ? 1480 : 820, alignment: .leading)
+                .frame(width: avail, alignment: .center)
+                .frame(minHeight: geo.size.height, alignment: .top)
+                .background(WindowDragArea())
             }
-            .padding(.horizontal, windowState.isFullScreen ? 36 : 30)
-            .padding(.top, windowState.isFullScreen ? 20 : 14)
-            .padding(.bottom, 34)
-            .frame(maxWidth: windowState.isFullScreen ? 1680 : 780, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .scrollIndicators(.automatic)
         }
-        .scrollIndicators(.automatic)
     }
 }
 
@@ -207,6 +214,8 @@ struct StatusPill: View {
         Label(text, systemImage: symbol)
             .labelStyle(.titleAndIcon)
             .font(.system(size: 11.5, weight: .medium))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(color)
             .padding(.horizontal, 9)
             .padding(.vertical, 3)
@@ -331,6 +340,8 @@ private struct GlassButtonBody: View {
         let shape = RoundedRectangle(cornerRadius: capsule ? 100 : 8, style: .continuous)
         configuration.label
             .font(.system(size: 12.5, weight: .medium))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, capsule ? 14 : 12)
             .padding(.vertical, capsule ? 7 : 5)
             .background(shape.fill(Color.primary.opacity(configuration.isPressed ? 0.10 : active ? 0.04 : 0)))

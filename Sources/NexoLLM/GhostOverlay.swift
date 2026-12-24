@@ -923,6 +923,7 @@ struct LookupCardView: View {
         .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
         .padding(10)
         .onAppear { inputText = query }
+        .onChange(of: query) { _, q in inputText = q }
     }
 }
 

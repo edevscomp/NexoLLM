@@ -475,16 +475,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             items.append(submenu(L("Language", "Lingua"), ExampleLanguage.allCases.map { lang in
                 run("\(lang.flag)  \(lang.label)", checked: p.exampleLanguage == lang) { LanguageTransition.shared.switchTo(lang) }
             }))
-            items.append(.separator())
-            items.append(run(L("Enter Full Screen", "Attiva schermo intero"), key: "f") { [weak self] in
-                self?.openSettings(); self?.settingsWindow?.toggleFullScreen(nil)
-            })
-            items.last?.keyEquivalentModifierMask = [.command, .control]
             return items
         })
         main.addItem(submenu(L("Window", "Finestra"), [
             item(L("Minimize", "Riduci a icona"), #selector(NSWindow.performMiniaturize(_:)), "m"),
-            item(L("Zoom", "Ridimensiona"), #selector(NSWindow.performZoom(_:))),
             item(L("Close Window", "Chiudi finestra"), #selector(NSWindow.performClose(_:)), "w"),
         ]))
         main.addItem(submenu(L("Help", "Aiuto"), [
@@ -520,12 +514,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 restartServices: { [weak self] in self?.restartServices() })
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsRootView(actions: actions)))
             w.title = Brand.name
-            w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            w.collectionBehavior = [.fullScreenPrimary]
+            w.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+            w.collectionBehavior = [.fullScreenNone]
             w.isMovableByWindowBackground = false
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden   // the brand lives in the sidebar
-            w.setContentSize(NSSize(width: 980, height: 700))
+            let vis = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+            let fixed = NSSize(width: min(1080, vis.width - 80), height: min(740, vis.height - 80))
+            w.minSize = fixed
+            w.maxSize = fixed
+            w.setContentSize(fixed)
             w.isReleasedWhenClosed = false
             w.delegate = self
             w.center()
@@ -536,21 +534,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
-    func windowDidEnterFullScreen(_ notification: Notification) {
-        guard (notification.object as? NSWindow) === settingsWindow else { return }
-        WindowState.shared.isFullScreen = true
-    }
-
-    func windowDidExitFullScreen(_ notification: Notification) {
-        guard (notification.object as? NSWindow) === settingsWindow else { return }
-        WindowState.shared.isFullScreen = false
-    }
-
     /// Destroy the Settings window on close so none of its views/timers keep running in the background.
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow, closing === settingsWindow else { return }
         ModalCenter.shared.current = nil
-        WindowState.shared.isFullScreen = false
         DispatchQueue.main.async { [weak self] in
             // Reopened in the meantime: that window is live, leave it alone.
             guard let self, self.settingsWindow === closing, !closing.isVisible else { return }

@@ -509,9 +509,8 @@ enum WebLookup {
         return words.contains { cues.contains($0) }
     }
 
-    /// Significant content words (>= 4 letters) used to filter out unrelated news/wiki hits. Stopwords,
-    /// question words and conversational verbs ("succedendo", "significa", "happening") never appear in
-    /// headlines, so they are not required to match.
+    /// Significant content words (>= 3 letters, plus 2-letter uppercase acronyms like AI/UE/OS) used to filter out
+    /// unrelated news/wiki hits. Stopwords, question words and conversational verbs never appear in headlines.
     static func contentWords(in text: String) -> [String] {
         let stop: Set<String> = [
             "avere", "essere", "fare", "dire", "sono", "della", "delle", "dello", "degli", "nella", "nelle", "nello",
@@ -520,27 +519,44 @@ enum WebLookup {
             "dalla", "dalle", "dallo", "dagli", "alla", "alle", "allo", "agli", "parte", "stato", "stata", "stati", "state",
             "stanno", "fatto", "fanno", "vuol", "vuole", "significa", "significato", "sapere", "dimmi", "spiegami",
             "succede", "succedendo", "successo", "succedere", "accade", "accadendo", "accaduto", "ultime", "notizie", "oggi",
+            "sta", "per", "con", "che", "chi", "del", "dei", "nel", "sul", "tra", "fra", "una", "uno", "gli", "non", "piu", "più",
             "with", "from", "that", "this", "what", "when", "where", "which", "will", "have", "about", "there", "their",
-            "happening", "happened", "happen", "means", "meaning", "tell", "latest", "news", "does", "explain", "today"
+            "happening", "happened", "happen", "means", "meaning", "tell", "latest", "news", "does", "explain", "today",
+            "the", "and", "for", "are", "was", "not", "you", "can", "has", "had", "how", "why", "who", "did", "all", "out", "its",
+            "que", "las", "los", "por", "les", "des", "une", "est", "der", "die", "das", "und", "ein", "com", "uma"
         ]
-        return text.lowercased()
+        let acronyms: Set<String> = ["AI", "UE", "US", "UK", "OS", "IP", "TV", "UI", "UX", "ML", "IT", "EU", "VR", "AR"]
+        return text
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-            .map(String.init)
-            .filter { $0.count >= 4 && !stop.contains($0) }
+            .compactMap { raw -> String? in
+                let s = String(raw)
+                if s.count == 2, s == s.uppercased(), acronyms.contains(s) { return s.lowercased() }
+                let low = s.lowercased()
+                return low.count >= 3 && !stop.contains(low) ? low : nil
+            }
     }
 
     /// The query with obvious typos fixed ("coaa sta succednedo in palestina?" → "cosa sta succedendo in palestina"),
-    /// so the sources are searched and filtered with real words.
+    /// without mangling brand names, acronyms or technical terms ("meetnixi", "nexollm", "swiftui").
     static func normalizedSearchQuery(_ raw: String) -> String {
         let q = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "?!.")))
         var out = ""
         var word = ""
         func fixWord(_ w: String) -> String? {
-            Thread.isMainThread ? Spelling.correction(for: w, context: q) : DispatchQueue.main.sync { Spelling.correction(for: w, context: q) }
+            let check = { () -> String? in
+                guard let fix = Spelling.correction(for: w, context: q),
+                      fix.lowercased() != w.lowercased() else { return nil }
+                let maxDist = w.count >= 6 ? 2 : 1
+                let dist = Spelling.editDistance(Array(w.lowercased()), Array(fix.lowercased()))
+                guard dist <= maxDist, abs(fix.count - w.count) <= 1 else { return nil }
+                return fix
+            }
+            return Thread.isMainThread ? check() : DispatchQueue.main.sync(execute: check)
         }
         func flush() {
             guard !word.isEmpty else { return }
-            if word.count >= 3, word.first?.isLowercase == true, let fix = fixWord(word) {
+            let allLowerLetters = word.allSatisfy { $0.isLetter && $0.isLowercase }
+            if word.count >= 4, allLowerLetters, let fix = fixWord(word) {
                 out += fix
             } else {
                 out += word
@@ -548,10 +564,64 @@ enum WebLookup {
             word = ""
         }
         for ch in q {
-            if ch.isLetter || ch == "'" || ch == "’" { word.append(ch) } else { flush(); out.append(ch) }
+            if ch.isLetter || ch.isNumber || ch == "'" || ch == "’" { word.append(ch) } else { flush(); out.append(ch) }
         }
         flush()
         return out
+    }
+
+    /// True only when a non-question query actually looks like an idiom or proverb (not a proper-noun topic,
+    /// brand or technical search like "teorema di Pitagora" or "Apple M4 chip").
+    static func isIdiomQuery(_ terms: String, isQA: Bool) -> Bool {
+        if isQA { return false }
+        if idiomMeaning(terms) != nil { return true }
+        let words = terms.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        guard (3...7).contains(words.count), !terms.contains(where: \.isNumber) else { return false }
+        if words.dropFirst().contains(where: { $0.first?.isUppercase == true }) { return false }
+        let leads: Set<String> = [
+            "avere", "essere", "fare", "prendere", "tagliare", "menare", "cadere", "gettare", "salvare", "rompere",
+            "volere", "tenere", "stare", "andare", "dare", "mettere", "portare", "non", "in", "col", "con",
+            "break", "bite", "hit", "spill", "cost", "let", "kick", "pull", "piece", "under", "beat", "burn", "cut", "jump"
+        ]
+        return leads.contains(words[0].lowercased())
+    }
+
+    /// Language of the generated summary: follows clear query language, otherwise prefers the app language
+    /// for short brand/tech lookups ("SwiftUI", "CUDA", "MeetNixi").
+    static func summaryLanguage(for query: String, appLanguage: String = Settings.shared.prefs.exampleLanguage.iso) -> String {
+        if let m = Spelling.markerLanguage(of: query) { return m }
+        let words = query.split(whereSeparator: \.isWhitespace)
+        if words.count <= 2 {
+            let hasProperOrAcronym = words.contains { w in w.contains(where: \.isUppercase) || w.contains(where: \.isNumber) }
+            if hasProperOrAcronym { return appLanguage }
+        }
+        let dom = Spelling.dominantLanguageCode(of: query)
+        return ["it", "en", "es", "fr", "de", "pt"].contains(dom) ? dom : appLanguage
+    }
+
+    /// Cleans a raw AI summary: trims outer quotes/labels and keeps up to two readable sentences without
+    /// stripping quotes inside the answer.
+    static func cleanAISummary(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let lines = raw.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return nil }
+        var text = lines.prefix(2).joined(separator: " ")
+        for prefix in ["Summary:", "Riassunto:", "Risposta:", "Answer:", "Sunto:"] {
+            if text.lowercased().hasPrefix(prefix.lowercased()) {
+                text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        if let r = text.range(of: #"^(summary|riassunto|risposta)\s+in\s+[a-zà-ü]+\s*(?:\([^)]*\))?\s*:\s*"#,
+                              options: [.regularExpression, .caseInsensitive]) {
+            text = String(text[r.upperBound...])
+        }
+        text = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "“”«»")))
+        if text.hasPrefix("\"") { text.removeFirst() }
+        if text.hasSuffix("\""), text.filter({ $0 == "\"" }).count % 2 == 1 { text.removeLast() }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
     }
 
     /// ISO code ("it", "en", "es", "fr", "de", "pt") of the query, independent of the app UI language.
@@ -561,7 +631,7 @@ enum WebLookup {
         return ["it", "en", "es", "fr", "de", "pt"].contains(dom) ? dom : "en"
     }
 
-    private static let lookupSession: URLSession = SecureNet.session(timeout: 10) {
+    private static let lookupSession: URLSession = SecureNet.session(timeout: 8) {
         WebLookup.isLookupHost($0.host?.lowercased() ?? "")
     }
 
@@ -726,7 +796,9 @@ enum WebLookup {
         // Sources and summary follow the language of the query, not the app UI ("avere il coltello dalla parte del
         // manico" with the app in English is still looked up on the Italian Wiktionary/Wikipedia/News).
         let lang = queryLanguage(terms)
+        let summaryLang = summaryLanguage(for: terms)
         let meta = languageMeta[lang] ?? languageMeta["en"]!
+        let summaryMeta = languageMeta[summaryLang] ?? meta
         let altLang = lang == "en" ? "it" : "en"
         guard !terms.isEmpty, let q = terms.addingPercentEncoding(withAllowedCharacters: queryAllowed) else {
             completion(.failure(URLError(.badURL))); return
@@ -734,7 +806,7 @@ enum WebLookup {
         let isQA = isQuestionOrNews(rawQuery) || isQuestionOrNews(terms)
         let keys = contentWords(in: terms)
         let wordCount = terms.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).count
-        let isIdiom = !isQA && wordCount >= 3
+        let isIdiom = isIdiomQuery(terms, isQA: isQA)
         let core = phraseCore(terms)
         let keyTerms = isQA && !keys.isEmpty ? keys.joined(separator: " ") : terms
         let kq = keyTerms.addingPercentEncoding(withAllowedCharacters: queryAllowed) ?? q
@@ -746,14 +818,14 @@ enum WebLookup {
         let lock = NSLock()
         var ddgInstant: (text: String, url: URL)?
         var rawNews: [SourceItem] = []
-        var wiki: (title: String, text: String, url: URL)?
-        var wiktionary: (title: String, text: String, url: URL)?
-        var fallbackWiki: (title: String, text: String, url: URL)?
+        var wikiCandidates: [(title: String, text: String, url: URL)] = []
+        var wiktCandidates: [(title: String, text: String, url: URL)] = []
+        var fallbackWikiCandidates: [(title: String, text: String, url: URL)] = []
         var wikiSnippets: [WebSnippet] = []
         var wiktSnippets: [WebSnippet] = []
         var quoteSnippets: [WebSnippet] = []
 
-        func fetch(_ urlString: String, timeout: TimeInterval = 8, _ handle: @escaping (Data?) -> Void) {
+        func fetch(_ urlString: String, timeout: TimeInterval = 6, _ handle: @escaping (Data?) -> Void) {
             guard let url = URL(string: urlString) else { return }
             group.enter()
             var req = URLRequest(url: url, timeoutInterval: timeout)
@@ -767,7 +839,7 @@ enum WebLookup {
         func mediaWiki(_ host: String, _ params: String) -> String { "https://\(host)/w/api.php?\(params)&format=json" }
 
         // 1. DuckDuckGo Instant Answer API (official JSON endpoint).
-        fetch("https://api.duckduckgo.com/?q=\(q)&format=json&no_html=1&skip_disambig=1", timeout: 6) { data in
+        fetch("https://api.duckduckgo.com/?q=\(q)&format=json&no_html=1&skip_disambig=1", timeout: 5) { data in
             if let data,
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let abstract = (json["AbstractText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !abstract.isEmpty,
@@ -777,8 +849,8 @@ enum WebLookup {
         }
         // 2. Wiktionary + Wikiquote in the query's language.
         if !isQA {
-            fetch(mediaWiki("\(lang).wiktionary.org", "action=query&generator=search&gsrsearch=\(q)&gsrlimit=1&prop=extracts|info&inprop=url&explaintext=1&exsentences=4&redirects=1")) {
-                wiktionary = parseMediaWiki(data: $0)
+            fetch(mediaWiki("\(lang).wiktionary.org", "action=query&generator=search&gsrsearch=\(q)&gsrlimit=2&prop=extracts|info&inprop=url&explaintext=1&exsentences=4&redirects=1")) {
+                wiktCandidates = parseMediaWikiAll(data: $0)
             }
             fetch(mediaWiki("\(lang).wiktionary.org", "action=query&list=search&srsearch=\(isIdiom ? coreQ : q)&srlimit=3&srprop=snippet")) {
                 wiktSnippets = parseMediaWikiSearch(data: $0, host: "\(lang).wiktionary.org")
@@ -789,15 +861,15 @@ enum WebLookup {
                 }
             }
         }
-        // 3. Wikipedia in the query's language + fallback language.
-        fetch(mediaWiki("\(lang).wikipedia.org", "action=query&generator=search&gsrsearch=\(kq)&gsrlimit=1&prop=extracts|info&inprop=url&exintro=1&explaintext=1&exsentences=4&redirects=1")) {
-            wiki = parseMediaWiki(data: $0)
+        // 3. Wikipedia in the query's language + fallback language (multiple candidates to skip bad hits/disambig).
+        fetch(mediaWiki("\(lang).wikipedia.org", "action=query&generator=search&gsrsearch=\(kq)&gsrlimit=3&prop=extracts|info&inprop=url&exintro=1&explaintext=1&exsentences=4&redirects=1")) {
+            wikiCandidates = parseMediaWikiAll(data: $0)
         }
         fetch(mediaWiki("\(lang).wikipedia.org", "action=query&list=search&srsearch=\(isIdiom ? coreQ : kq)&srlimit=3&srprop=snippet")) {
             wikiSnippets = parseMediaWikiSearch(data: $0, host: "\(lang).wikipedia.org")
         }
-        fetch(mediaWiki("\(altLang).wikipedia.org", "action=query&generator=search&gsrsearch=\(kq)&gsrlimit=1&prop=extracts|info&inprop=url&exintro=1&explaintext=1&exsentences=3&redirects=1")) {
-            fallbackWiki = parseMediaWiki(data: $0)
+        fetch(mediaWiki("\(altLang).wikipedia.org", "action=query&generator=search&gsrsearch=\(kq)&gsrlimit=3&prop=extracts|info&inprop=url&exintro=1&explaintext=1&exsentences=3&redirects=1")) {
+            fallbackWikiCandidates = parseMediaWikiAll(data: $0)
         }
         // 4. Google News RSS in the query's language (skipped for idioms).
         if !isIdiom {
@@ -814,11 +886,10 @@ enum WebLookup {
                 if isIdiom { return text.lowercased().contains(core) || title.lowercased().contains(core) }
                 return isRelevantWikiExtract(title: title, text: text, forQuery: terms)
             }
-            let validWiki = [wiki, fallbackWiki].compactMap { $0 }.first { aboutQuery(title: $0.title, text: $0.text) }
+            let validWiki = (wikiCandidates + fallbackWikiCandidates).first { aboutQuery(title: $0.title, text: $0.text) }
             // A Wiktionary page counts as the answer only if it is about the phrase itself (not the "manico" entry).
-            let validWiktionary = wiktionary.flatMap { w -> (title: String, text: String, url: URL)? in
-                if wordCount <= 2 || w.title.lowercased() == termsLower || w.text.lowercased().contains(core) { return w }
-                return nil
+            let validWiktionary = wiktCandidates.first { w in
+                wordCount <= 2 || w.title.lowercased() == termsLower || w.text.lowercased().contains(core)
             }
             let relevantWikiSnippets = wikiSnippets.filter { aboutQuery(title: $0.title, text: $0.snippet) }
             let relevantWiktSnippets = wiktSnippets.filter { wordCount <= 2 || $0.snippet.lowercased().contains(core) }
@@ -900,11 +971,15 @@ enum WebLookup {
             let combinedContext = contextPieces.joined(separator: "\n")
 
             func card(_ summary: String, aiOnly: Bool = false) -> ResultCard {
+                var finalSources = sources
+                if finalSources.isEmpty, let searchURL = URL(string: "https://duckduckgo.com/?q=\(q)") {
+                    finalSources.append(SourceItem(title: "DuckDuckGo", source: "DuckDuckGo", url: searchURL))
+                }
                 // An answer no online source backs is labelled as such, without sounding like an error.
-                ResultCard(query: terms, isDefinition: !isQA, summary: summary,
-                           bullets: aiOnly ? [L("Explained by the AI model: no online source covers it directly.",
-                                                "Spiegazione del modello IA: nessuna fonte online la tratta direttamente.")] : bullets,
-                           bulletTitle: aiOnly ? L("Note", "Nota") : bulletTitle, sources: sources)
+                return ResultCard(query: terms, isDefinition: !isQA, summary: summary,
+                                  bullets: aiOnly ? [L("Explained by the AI model: no online source covers it directly.",
+                                                       "Spiegazione del modello IA: nessuna fonte online la tratta direttamente.")] : bullets,
+                                  bulletTitle: aiOnly ? L("Note", "Nota") : bulletTitle, sources: finalSources)
             }
 
             // A known idiom: the exact meaning, instantly — no model needed.
@@ -915,15 +990,15 @@ enum WebLookup {
 
             let prompt = combinedContext.isEmpty
                 ? """
-                  Answer clearly and directly in \(meta.name) (maximum 2 sentences) about “\(terms)”. If it is an idiom, explain its figurative meaning (not a literal translation); if it is a question, answer it directly. Write ONLY in \(meta.name).
+                  Answer clearly and directly in \(summaryMeta.name) (maximum 2 sentences) about “\(terms)”. If it is an idiom, explain its figurative meaning (not a literal translation); if it is a question, answer it directly. Write ONLY in \(summaryMeta.name).
 
-                  Summary in \(meta.name) (“\(terms)”):
+                  Summary in \(summaryMeta.name):
                   """
                 : """
-                  Use the following search results to provide a fast, clear and direct summary in \(meta.name) (maximum 2 sentences) about “\(terms)”. If it is an idiom, explain its figurative meaning; if it is a question or news topic, answer it directly. Write ONLY in \(meta.name):
+                  Use the following search results to provide a fast, clear and direct summary in \(summaryMeta.name) (maximum 2 sentences) about “\(terms)”. If it is an idiom, explain its figurative meaning; if it is a question or news topic, answer it directly. Write ONLY in \(summaryMeta.name):
                   \(combinedContext.prefix(1100))
 
-                  Summary in \(meta.name) (“\(terms)”):
+                  Summary in \(summaryMeta.name):
                   """
 
             guard let answerWith else {
@@ -933,13 +1008,17 @@ enum WebLookup {
             // Even with sparse or no web data, the model answers (explains the idiom, answers the question):
             // never a dead-end "Nothing found".
             answerWith(prompt) { aiText in DispatchQueue.main.async {
-                let cleanAI = (aiText ?? "")
-                    .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"“”«»")))
-                let rightLanguage = cleanAI.split(separator: " ").count < 5 || Spelling.dominantLanguageCode(of: cleanAI) == lang
-                if cleanAI.count >= 20, rightLanguage {
+                let cleanAI = cleanAISummary(aiText) ?? ""
+                let dom = Spelling.dominantLanguageCode(of: cleanAI)
+                let rightLanguage = cleanAI.split(separator: " ").count < 6 || dom.isEmpty || dom == summaryLang || dom == lang
+                if cleanAI.count >= 8, rightLanguage {
                     completion(.success(card(cleanAI, aiOnly: sources.isEmpty && bullets.isEmpty)))
                 } else if let s = fallbackSummary {
                     completion(.success(card(s)))
+                } else if let firstSnippet = relevantWikiSnippets.first?.snippet, !firstSnippet.isEmpty {
+                    completion(.success(card(cleanEncyclopedia(firstSnippet))))
+                } else if let firstNews = news.first?.title, !firstNews.isEmpty {
+                    completion(.success(card(firstNews)))
                 } else {
                     completion(.failure(URLError(.cannotFindHost)))
                 }
@@ -1008,22 +1087,34 @@ enum WebLookup {
         return decode(noTags).replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
     }
 
-    private static func parseMediaWiki(data: Data?) -> (title: String, text: String, url: URL)? {
+    private static func parseMediaWikiAll(data: Data?) -> [(title: String, text: String, url: URL)] {
         guard let data,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let query = json["query"] as? [String: Any],
-              let pages = query["pages"] as? [String: Any],
-              let page = pages.values.first(where: { ($0 as? [String: Any])?["missing"] == nil }) as? [String: Any],
-              let raw = page["extract"] as? String else { return nil }
-        let title = (page["title"] as? String) ?? ""
-        let cleaned = raw
-            .components(separatedBy: "\n")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("==") && $0.count > 4 }
-            .joined(separator: " ")
-        guard !cleaned.isEmpty,
-              let link = (page["fullurl"] as? String).flatMap(URL.init(string:)), isWebLink(link) else { return nil }
-        return (title, cleaned, link)
+              let pages = query["pages"] as? [String: Any] else { return [] }
+        let disambigCues = ["può riferirsi a", "may refer to", "can refer to", "disambiguation", "disambiguazione"]
+        return pages.values
+            .compactMap { $0 as? [String: Any] }
+            .filter { $0["missing"] == nil }
+            .sorted { (($0["index"] as? Int) ?? 999) < (($1["index"] as? Int) ?? 999) }
+            .compactMap { page -> (title: String, text: String, url: URL)? in
+                guard let raw = page["extract"] as? String else { return nil }
+                let title = (page["title"] as? String) ?? ""
+                let cleaned = raw
+                    .components(separatedBy: "\n")
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty && !$0.hasPrefix("==") && $0.count > 4 }
+                    .joined(separator: " ")
+                let low = cleaned.lowercased()
+                guard !cleaned.isEmpty,
+                      !disambigCues.contains(where: { low.prefix(160).contains($0) }),
+                      let link = (page["fullurl"] as? String).flatMap(URL.init(string:)), isWebLink(link) else { return nil }
+                return (title, cleaned, link)
+            }
+    }
+
+    private static func parseMediaWiki(data: Data?) -> (title: String, text: String, url: URL)? {
+        parseMediaWikiAll(data: data).first
     }
 
     /// Items of a Google News RSS feed ("Headline - Source").

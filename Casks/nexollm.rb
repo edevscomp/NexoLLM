@@ -1,6 +1,6 @@
 cask "nexollm" do
-  version "0.9.5"
-  sha256 "208601e6b3eed76fbe0996c89f260e35754c06e3cb1f83fa03799efa39e9552d"
+  version "0.9.6"
+  sha256 "fca0b57bfd27f7f94e0d2dbaf495935848a9d77406f747cb77ec4a99d63a21c1"
 
   url "https://github.com/edevscomp/NexoLLM/releases/download/v#{version}/NexoLLM-macos.dmg"
   name "NexoLLM"
@@ -21,6 +21,7 @@ cask "nexollm" do
     "~/Library/Application Support/NexoLLM",
     "~/Library/Caches/com.edevs.NexoLLM",
     "~/Library/HTTPStorages/com.edevs.NexoLLM",
+    "~/Library/LaunchAgents/com.edevs.NexoLLM.plist",
     "~/Library/Logs/NexoLLM*.log",
     "~/Library/Preferences/com.edevs.NexoLLM.plist",
   ]

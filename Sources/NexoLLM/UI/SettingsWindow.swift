@@ -98,12 +98,6 @@ final class SettingsNavigation: ObservableObject {
     @Published var request: SettingsPane?
 }
 
-/// Tracks whether the main Settings window is in full screen.
-final class WindowState: ObservableObject {
-    static let shared = WindowState()
-    @Published var isFullScreen = false
-}
-
 /// Coordinates animated language switches with a brief full-window spinner overlay.
 final class LanguageTransition: ObservableObject {
     static let shared = LanguageTransition()
@@ -274,12 +268,10 @@ struct SettingsRootView: View {
     @State private var tab: SettingsTab
     @State private var pane: SettingsPane
     @State private var lastPane: [SettingsTab: SettingsPane] = [:]
-    @Namespace private var nav
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var modals = ModalCenter.shared
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var langTransition = LanguageTransition.shared
-    @ObservedObject private var windowState = WindowState.shared
     @ObservedObject private var stats = Stats.shared
     @ObservedObject private var network = NetworkMonitor.shared
 
@@ -293,13 +285,7 @@ struct SettingsRootView: View {
     }
 
     var body: some View {
-        Group {
-            if windowState.isFullScreen {
-                fullscreenDashboard
-            } else {
-                windowedBody
-            }
-        }
+        dashboardBody
         .overlay(alignment: .bottomTrailing) {
             if modals.current == nil {
                 FloatingCoffeeWidget()
@@ -311,7 +297,7 @@ struct SettingsRootView: View {
         .background(AuroraBackground())
         .environment(\.locale, Fmt.locale)   // dates, numbers and charts in the app language
         .tint(Theme.accent)
-        .frame(minWidth: 860, minHeight: 600)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .blur(radius: modals.current == nil ? 0 : 14)
         .overlay { if let m = modals.current { ModalHost(modal: m, actions: actions) } }
         .overlay { if langTransition.isSwitching { LanguageLoadingOverlay() } }
@@ -328,195 +314,158 @@ struct SettingsRootView: View {
         }
     }
 
-    private var windowedBody: some View {
-        VStack(spacing: 0) {
-            titleRow
-            TabCapsule(selection: tab, namespace: nav) { select($0) }
-                .padding(.top, 4)
-            if tab.panes.count > 1 {
-                SubTabs(panes: tab.panes, selection: pane, namespace: nav) { p in
-                    withAnimation(pageAnimation) { pane = p; lastPane[tab] = p }
-                }
-                .padding(.top, 12)
-            }
-            detail(pane)
-                .environment(\.settingsPane, pane)
-                .id(pane)
-                .transition(.opacity.combined(with: .offset(y: 4)))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.top, 6)
-        }
-    }
-
-    /// Fullscreen Dashboard layout: uses the entire screen with a left command sidebar, top metrics bar,
-    /// and a wide multi-column workspace (with Overview + Insights side-by-side on Home).
-    private var fullscreenDashboard: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 16) {
+    /// Always-on Dashboard layout: left command sidebar, adaptive top bar (with traffic-light room & drag strip
+    /// when windowed), and a single clean, freely-resizable workspace per page (never clipped or crammed).
+    private var dashboardBody: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let showPills = w >= 1220
+            let showBadge = w >= 880
+            let compactButtons = w < 960
+            let sidebarWidth: CGFloat = w >= 1120 ? 228 : 204
+            VStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    BrandOrb(size: 22)
-                    Text(Brand.name)
-                        .font(.system(size: 16, weight: .semibold))
-                    Text(L("DASHBOARD", "DASHBOARD"))
-                        .font(.system(size: 9.5, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Theme.accent.opacity(0.14)))
-                }
-                Spacer(minLength: 20)
-                HStack(spacing: 10) {
-                    StatusPill(
-                        text: L("\(Fmt.number(stats.today.words)) words today", "\(Fmt.number(stats.today.words)) parole oggi"),
-                        symbol: "sparkles",
-                        color: Theme.accent
-                    )
-                    StatusPill(
-                        text: network.isOnline ? L("Online", "Online") : L("100% Offline", "100% Offline"),
-                        symbol: network.isOnline ? "wifi" : "checkmark.shield.fill",
-                        color: Theme.mint
-                    )
-                    LanguagePickerButton(compact: true)
-                    Button { ModalCenter.shared.current = .walkthrough } label: {
-                        Label(L("Tour", "Tour"), systemImage: "sparkles").font(.system(size: 11.5, weight: .medium))
+                    HStack(spacing: 9) {
+                        BrandOrb(size: 19)
+                        Text(Brand.name)
+                            .font(.system(size: 15, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize()
+                        if showBadge {
+                            Text(L("DASHBOARD", "DASHBOARD"))
+                                .font(.system(size: 9.5, weight: .bold))
+                                .tracking(0.8)
+                                .foregroundStyle(Theme.accent)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(Theme.accent.opacity(0.14)))
+                        }
                     }
-                    .buttonStyle(GlassButtonStyle(capsule: true))
-                    Button { actions.restartServices() } label: {
-                        Label(L("Restart", "Riavvia"), systemImage: "arrow.clockwise")
-                            .font(.system(size: 11.5, weight: .medium))
+                    Spacer(minLength: 12)
+                    HStack(spacing: 8) {
+                        if showPills {
+                            StatusPill(
+                                text: L("\(Fmt.number(stats.today.words)) words today", "\(Fmt.number(stats.today.words)) parole oggi"),
+                                symbol: "sparkles",
+                                color: Theme.accent
+                            )
+                            StatusPill(
+                                text: network.isOnline ? L("Online", "Online") : L("100% Offline", "100% Offline"),
+                                symbol: network.isOnline ? "wifi" : "checkmark.shield.fill",
+                                color: Theme.mint
+                            )
+                        }
+                        LanguagePickerButton(compact: true)
+                            .fixedSize()
+                            .help(L("Choose app language", "Scegli la lingua dell'app"))
+                        Button { ModalCenter.shared.current = .walkthrough } label: {
+                            if compactButtons {
+                                Image(systemName: "sparkles").font(.system(size: 11.5, weight: .medium))
+                            } else {
+                                Label(L("Tour", "Tour"), systemImage: "sparkles").font(.system(size: 11.5, weight: .medium))
+                            }
+                        }
+                        .buttonStyle(GlassButtonStyle(capsule: true))
+                        .fixedSize()
+                        .help(L("Replay the interactive tour", "Rivedi il tour interattivo"))
+                        Button { actions.restartServices() } label: {
+                            if compactButtons {
+                                Image(systemName: "arrow.clockwise").font(.system(size: 11.5, weight: .medium))
+                            } else {
+                                Label(L("Restart", "Riavvia"), systemImage: "arrow.clockwise")
+                                    .font(.system(size: 11.5, weight: .medium))
+                            }
+                        }
+                        .buttonStyle(GlassButtonStyle(capsule: true))
+                        .fixedSize()
+                        .help(L("Restart NexoLLM services (\(settings.prefs.restartShortcut.display))",
+                                "Riavvia i servizi di NexoLLM (\(settings.prefs.restartShortcut.display))"))
+                        EngineChip()
+                            .fixedSize()
                     }
-                    .buttonStyle(GlassButtonStyle(capsule: true))
-                    EngineChip()
                 }
-            }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 14)
-            .background(Color.primary.opacity(0.03))
-            Divider().opacity(0.5)
+                .padding(.leading, 78)
+                .padding(.trailing, 16)
+                .frame(width: w, height: 48)
+                .background(Color.primary.opacity(0.03))
+                .background(WindowDragArea())
+                .clipped()
+                Divider().opacity(0.5)
 
-            HStack(spacing: 0) {
-                // Fullscreen left sidebar with all sections and panes
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        ForEach(SettingsTab.allCases) { sectionTab in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(sectionTab.title.uppercased())
-                                    .font(.system(size: 10, weight: .bold))
-                                    .tracking(0.7)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.bottom, 2)
-                                ForEach(sectionTab.panes) { p in
-                                    let isSelected = (pane == p)
-                                    Button {
-                                        withAnimation(pageAnimation) {
-                                            tab = sectionTab
-                                            pane = p
-                                            lastPane[sectionTab] = p
-                                        }
-                                    } label: {
-                                        HStack(spacing: 10) {
-                                            Image(systemName: p.symbol)
-                                                .font(.system(size: 12.5, weight: .semibold))
-                                                .foregroundStyle(isSelected ? .white : p.color)
-                                                .frame(width: 24, height: 24)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                        .fill(isSelected ? Color.white.opacity(0.2) : p.color.opacity(0.14))
-                                                )
-                                            Text(p.title)
-                                                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                                                .foregroundStyle(isSelected ? .white : .primary)
-                                            Spacer()
-                                        }
+                HStack(spacing: 0) {
+                    // Left sidebar with compact spacing so all sections fit cleanly
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(SettingsTab.allCases) { sectionTab in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(sectionTab.title.uppercased())
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .tracking(0.7)
+                                        .foregroundStyle(.secondary)
                                         .padding(.horizontal, 10)
-                                        .padding(.vertical, 7)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                                .fill(isSelected ? Theme.accent : Color.clear)
-                                        )
-                                        .contentShape(Rectangle())
+                                        .padding(.bottom, 1)
+                                    ForEach(sectionTab.panes) { p in
+                                        let isSelected = (pane == p)
+                                        Button {
+                                            withAnimation(pageAnimation) {
+                                                lastPane[tab] = pane
+                                                tab = sectionTab
+                                                pane = p
+                                                lastPane[sectionTab] = p
+                                            }
+                                        } label: {
+                                            HStack(spacing: 9) {
+                                                Image(systemName: p.symbol)
+                                                    .font(.system(size: 12, weight: .semibold))
+                                                    .foregroundStyle(isSelected ? .white : p.color)
+                                                    .frame(width: 22, height: 22)
+                                                    .background(
+                                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                            .fill(isSelected ? Color.white.opacity(0.2) : p.color.opacity(0.14))
+                                                    )
+                                                Text(p.title)
+                                                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                                    .lineLimit(1)
+                                                    .foregroundStyle(isSelected ? .white : .primary)
+                                                Spacer(minLength: 4)
+                                            }
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 5.5)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .fill(isSelected ? Theme.accent : Color.clear)
+                                            )
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
                                 }
                             }
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: max(0, geo.size.height - 49), alignment: .top)
+                        .background(WindowDragArea())
                     }
-                    .padding(16)
-                }
-                .frame(width: 248)
-                .background(Color.primary.opacity(0.025))
+                    .frame(width: sidebarWidth)
+                    .background(Color.primary.opacity(0.025))
+                    .clipped()
 
-                Divider().opacity(0.5)
+                    Divider().opacity(0.5)
 
-                // Fullscreen wide workspace
-                Group {
-                    if pane == .setup || pane == .statistics {
-                        HStack(alignment: .top, spacing: 0) {
-                            SetupPane(actions: actions)
-                                .environment(\.settingsPane, .setup)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            Divider().opacity(0.4)
-                            StatisticsPane()
-                                .environment(\.settingsPane, .statistics)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                    } else {
-                        detail(pane)
-                            .environment(\.settingsPane, pane)
-                            .id(pane)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
+                    // Clean, full-width workspace for the active page (never crammed side-by-side)
+                    detail(pane)
+                        .environment(\.settingsPane, pane)
+                        .id(pane)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                        .transition(.opacity)
                 }
-                .transition(.opacity)
+                .frame(width: w, height: max(0, geo.size.height - 49))
             }
-        }
-    }
-
-    /// Lowered slightly with breathing room between the traffic lights, wordmark, and right-hand action pills.
-    private var titleRow: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 9) {
-                BrandOrb(size: 17)
-                Text(Brand.name)
-                    .font(.system(size: 13.5, weight: .semibold))
-            }
-            Spacer(minLength: 24)
-            HStack(spacing: 10) {
-                LanguagePickerButton(compact: true)
-                    .help(L("Choose app language", "Scegli la lingua dell'app"))
-                Button { ModalCenter.shared.current = .walkthrough } label: {
-                    Label(L("Tour", "Tour"), systemImage: "sparkles").font(.system(size: 11, weight: .medium))
-                }
-                .buttonStyle(GlassButtonStyle(capsule: true))
-                .controlSize(.small)
-                .help(L("Replay the interactive tour", "Rivedi il tour interattivo"))
-                Button { actions.restartServices() } label: {
-                    Label(L("Restart", "Riavvia"), systemImage: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .buttonStyle(GlassButtonStyle(capsule: true))
-                .controlSize(.small)
-                .help(L("Restart NexoLLM services (\(settings.prefs.restartShortcut.display))",
-                        "Riavvia i servizi di NexoLLM (\(settings.prefs.restartShortcut.display))"))
-                EngineChip()
-            }
-        }
-        .padding(.leading, 86)
-        .padding(.trailing, 18)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
-        .frame(height: 38)
-        .background(WindowTitlebarDragArea())
-    }
-
-    private func select(_ t: SettingsTab) {
-        guard t != tab else { return }
-        withAnimation(pageAnimation) {
-            lastPane[tab] = pane
-            tab = t
-            pane = lastPane[t] ?? t.panes[0]
+            .frame(width: w, height: geo.size.height)
         }
     }
 
@@ -539,88 +488,7 @@ struct SettingsRootView: View {
     }
 }
 
-// MARK: - Navigation pieces
-
-/// Segmented bar with the main sections; the active one sits on an accent pill.
-private struct TabCapsule: View {
-    let selection: SettingsTab
-    let namespace: Namespace.ID
-    let onSelect: (SettingsTab) -> Void
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(SettingsTab.allCases) { t in
-                TabButton(tab: t, selected: t == selection, namespace: namespace) { onSelect(t) }
-            }
-        }
-        .padding(3)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
-    }
-}
-
-private struct TabButton: View {
-    let tab: SettingsTab
-    let selected: Bool
-    let namespace: Namespace.ID
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: tab.symbol).font(.system(size: 11, weight: .medium))
-                Text(tab.title).font(.system(size: 12.5, weight: .medium))
-            }
-            .foregroundStyle(selected ? AnyShapeStyle(Color.white) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background {
-                if selected {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accent)
-                        .matchedGeometryEffect(id: "tab.pill", in: namespace)   // the pill slides between tabs
-                } else if hover {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.06))
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { h in withAnimation(.easeOut(duration: 0.1)) { hover = h } }
-    }
-}
-
-/// Text sub-tabs with an accent underline.
-private struct SubTabs: View {
-    let panes: [SettingsPane]
-    let selection: SettingsPane
-    let namespace: Namespace.ID
-    let onSelect: (SettingsPane) -> Void
-
-    var body: some View {
-        HStack(spacing: 22) {
-            ForEach(panes) { p in
-                Button { onSelect(p) } label: {
-                    VStack(spacing: 5) {
-                        Text(p.title)
-                            .font(.system(size: 13, weight: p == selection ? .semibold : .regular))
-                            .foregroundStyle(p == selection ? .primary : .secondary)
-                        ZStack {
-                            Capsule().fill(Color.clear).frame(height: 2)
-                            if p == selection {
-                                Capsule().fill(Theme.accent).frame(height: 2)
-                                    .matchedGeometryEffect(id: "subtab.line", in: namespace)
-                            }
-                        }
-                    }
-                    .fixedSize()
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
+// MARK: - Brand & status pieces
 
 /// The NexoLLM mark, drawn like the app icon: dark indigo squircle with the slanted cursor nib + sheared ghost matrix.
 struct BrandOrb: View {
@@ -695,8 +563,8 @@ private struct EngineChip: View {
     }
 }
 
-/// Restricts window-dragging to the top titlebar strip so dragging scrollbars, sliders, or text inside panes/modals never moves the window.
-private struct WindowTitlebarDragArea: NSViewRepresentable {
+/// Lets non-interactive areas (top bar, sidebar spacing, page margins) drag the window without stealing clicks from controls or scrollbars.
+struct WindowDragArea: NSViewRepresentable {
     final class DragView: NSView {
         override var mouseDownCanMoveWindow: Bool { true }
         override func mouseDown(with event: NSEvent) {

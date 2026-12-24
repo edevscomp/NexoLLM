@@ -314,7 +314,7 @@ final class CompletionController {
             guard hasSuggestionPending || list.isVisible else { return false }   // nothing on screen: zero work
             if list.contains(NSEvent.mouseLocation) { return false }   // clicking a row of the list
             invalidate()
-            list.hide(); listKind = .none
+            listRequest += 1; list.hide(); listKind = .none
             return false
         }
     }
@@ -402,13 +402,15 @@ final class CompletionController {
                 if target != scope { showAlternatives(scope: target) }
                 return true
             }
-            if flags.isEmpty, key == kVK_Escape { list.hide(); listKind = .none; return true }
+            if flags.isEmpty, key == kVK_Escape { listRequest += 1; list.hide(); listKind = .none; return true }
             if flags.isEmpty, key == kVK_Tab || key == kVK_Return {
                 if !list.loading { pickListItem(list.selectedIndex) }
                 return true
             }
-            if case .emoji = listKind {} else { list.hide(); listKind = .none }
+            if case .emoji = listKind {} else { listRequest += 1; list.hide(); listKind = .none }
         }
+
+        if isIMEActive() { return false }
 
         if hasSuggestion {
             let tabBlocked = settings.tabDisabled(in: app) && prefs.nextWordShortcut.keyCode == Int64(kVK_Tab)
@@ -503,11 +505,19 @@ final class CompletionController {
     private func trackBrowserTyping(_ event: CGEvent, key: Int64, flags: CGEventFlags) {
         guard let front = NSWorkspace.shared.frontmostApplication, AX.browserBundles.contains(front.bundleIdentifier ?? "") else { return }
         if front.processIdentifier != browserTypedPID { browserTypedPID = front.processIdentifier; browserTypedBuffer = "" }
-        let moves: Set<Int> = [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow, kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown]
+        let moves: Set<Int> = [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow, kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown, kVK_Tab]
         if flags.contains(.maskCommand) || flags.contains(.maskControl) || moves.contains(Int(key)) { browserTypedBuffer = ""; return }
         if key == kVK_Delete { browserTypedBuffer = String(browserTypedBuffer.dropLast()); return }
-        if key == kVK_Return { browserTypedBuffer += "\n"; return }
+        if key == kVK_Return { browserTypedBuffer = ""; return }
         if let s = typedString(event) { browserTypedBuffer = String((browserTypedBuffer + s).suffix(600)) }
+    }
+
+    /// True while a CJK / input-method composition source is active (avoid hijacking Tab or composing text).
+    private func isIMEActive() -> Bool {
+        guard let src = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(src, kTISPropertyInputSourceType) else { return false }
+        let kind = Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
+        return kind == (kTISTypeKeyboardInputMode as String)
     }
 
     /// In a canvas editor, the context with what was typed there as the text before the caret.
@@ -680,7 +690,7 @@ final class CompletionController {
         suggestionPrefix = nil
         tabIndents = false
         ghost.hide()
-        if list.loading { list.hide(); listKind = .none }   // its request was just cancelled: never leave it stuck
+        if list.loading { listRequest += 1; list.hide(); listKind = .none }   // its request was just cancelled: never leave it stuck
         updateScrollMonitor()
         editSeq += 1
         anchor = nil
@@ -846,7 +856,10 @@ final class CompletionController {
     }
 
     /// Focus moved between fields without typing: only the menu bar icon may need an update.
-    private func pollFocus() { statusChanged() }
+    private func pollFocus() {
+        browserTypedBuffer = ""
+        statusChanged()
+    }
 
     /// Short confirmation near the caret after a state change from the keyboard or a menu.
     private func announce(_ text: String, symbol: String) {
@@ -1118,9 +1131,9 @@ final class CompletionController {
         let answerer: (String, @escaping (String?) -> Void) -> Void = { [weak self] prompt, done in
             guard let self else { done(nil); return }
             guard self.prepareModel() else { done(nil); return }
-            let id = self.engine.taskGeneration.next()
-            self.engine.complete(prompt: prompt + " \"", maxTokens: 120, id: id, instruction: true) { result in
-                done(Self.rewriteResult(result?.text))
+            let id = self.engine.lookupGeneration.next()
+            self.engine.complete(prompt: prompt, maxTokens: 140, id: id, instruction: true, gen: self.engine.lookupGeneration) { result in
+                done(WebLookup.cleanAISummary(result?.text))
             }
         }
         WebLookup.search(rawQuery: rawQuery, answerWith: answerer) { [weak self] result in
@@ -1128,8 +1141,20 @@ final class CompletionController {
             switch result {
             case .success(let card): self.lookup.show(card: card, nearAX: rect)
             case .failure:
-                self.lookup.hide()
-                self.toast.show(L("Nothing found online", "Nessun risultato online"), symbol: "globe", nearAX: nil, duration: 2.4)
+                let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#"))) ?? ""
+                let fallbackSources: [WebLookup.SourceItem] = URL(string: "https://duckduckgo.com/?q=\(encoded)").map {
+                    [WebLookup.SourceItem(title: "DuckDuckGo", source: "DuckDuckGo", url: $0)]
+                } ?? []
+                let errCard = WebLookup.ResultCard(
+                    query: query,
+                    isDefinition: false,
+                    summary: L("No direct result from Wikipedia, Wiktionary or Google News. Try refining the query or open the search directly on the web.",
+                               "Nessun risultato diretto da Wikipedia, Wiktionary o Google News. Prova a riformulare la ricerca oppure aprila direttamente sul web."),
+                    bullets: [],
+                    bulletTitle: "",
+                    sources: fallbackSources
+                )
+                self.lookup.show(card: errCard, nearAX: rect)
             }
         }
     }
@@ -2396,13 +2421,14 @@ final class CompletionController {
             "pt": "Sinónimos de \"bonito\": belo, agradável, elegante, atraente\nSinónimos de \"falar\": dizer, conversar, dialogar, discutir\nSinónimos de \"\(word)\":",
         ]
         let prompt = synPrompts[synLang] ?? "Synonyms of \"nice\": pleasant, lovely, delightful, kind\nSynonyms of \"talk\": speak, chat, converse, discuss\nSynonyms of \"\(word)\":"
-        let id = engine.taskGeneration.next()
+        let id = engine.synonymGeneration.next()
         listRequest += 1
         let request = listRequest
-        engine.complete(prompt: prompt, maxTokens: 28, id: id, instruction: true) { [weak self] result in
+        engine.complete(prompt: prompt, maxTokens: 28, id: id, instruction: true, gen: engine.synonymGeneration) { [weak self] result in
             guard let self else { return }
-            guard id == self.engine.taskGeneration.current else {
-                if request == self.listRequest, self.list.loading { self.list.hide(); self.listKind = .none; self.updateScrollMonitor() }
+            guard request == self.listRequest, case .synonyms = self.listKind else { return }
+            guard id == self.engine.synonymGeneration.current else {
+                if self.list.loading { self.list.hide(); self.listKind = .none; self.updateScrollMonitor() }
                 return
             }
             present(result?.text.split(separator: ",").map(String.init) ?? [])
